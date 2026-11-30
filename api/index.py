@@ -1,13 +1,14 @@
-import os
+﻿import os
 import sys
 import csv
 import io
 import json
+import random
 import httpx
 import asyncio
 from pathlib import Path
 from fastapi import FastAPI, Request, Response, HTTPException, Query
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, List
@@ -73,7 +74,31 @@ async def privacy_policy():
         if p.exists():
             with open(p, "r", encoding="utf-8") as f:
                 return HTMLResponse(content=f.read())
-    return HTMLResponse(content="<h1>Privacy Policy</h1><p>https://www.huree.site</p>")
+    return HTMLResponse(content="<h1>Privacy Policy</h1><p>https://huree.site</p>")
+
+# --- SHORT LINK REDIRECT ENDPOINTS (Android / iOS / Web) ---
+@app.get("/a")
+@app.get("/android")
+@app.get("/api/a")
+async def redirect_android_app():
+    settings = database.get_settings()
+    target = settings.get("android_app_full_url", database.ANDROID_APP_FULL_URL)
+    return RedirectResponse(url=target, status_code=302)
+
+@app.get("/i")
+@app.get("/ios")
+@app.get("/api/i")
+async def redirect_ios_app():
+    settings = database.get_settings()
+    target = settings.get("ios_app_full_url", database.IOS_APP_FULL_URL)
+    return RedirectResponse(url=target, status_code=302)
+
+@app.get("/w")
+@app.get("/web")
+async def redirect_web_site():
+    settings = database.get_settings()
+    target = settings.get("web_short_url", database.WEB_SHORT_URL)
+    return RedirectResponse(url=target, status_code=302)
 
 # --- FACEBOOK WEBHOOK ENDPOINTS ---
 @app.get("/api/webhook")
@@ -148,8 +173,10 @@ def is_spam_comment(text: str) -> bool:
         if sp in t:
             return True
 
-    # Block third party links (except huree.site)
-    if ("http://" in t or "https://" in t or "www." in t) and "huree.site" not in t:
+    # Block third party links (except huree.site and our official short app links)
+    if ("http://" in t or "https://" in t or "www." in t) and not any(
+        allowed in t for allowed in ["huree.site", "fb-comment-chatbot.vercel.app", "apps.apple.com/app/id6832608366"]
+    ):
         return True
 
     # Block junk repetitive characters (e.g. "aaaaaa", "......")
@@ -289,7 +316,12 @@ async def process_webhook_event(body: Dict[str, Any], settings: Dict[str, str]):
                     continue
 
                 # Ботын өөрийн хариулсан комментод давхар хариулж loop үүсгэхээс сэргийлэх
-                if "huree.site" in comment_text.lower() or "чатаар тань илгээлээ" in comment_text:
+                if (
+                    "huree.site" in comment_text.lower()
+                    or "чатаар тань илгээлээ" in comment_text
+                    or "чатаар тань шууд илгээлээ" in comment_text
+                    or "чатаа шалгаарай" in comment_text
+                ):
                     print(f"[Skip self bot reply]: {comment_id}")
                     continue
 
@@ -506,7 +538,13 @@ async def sync_recent_comments(limit: int = 1):
                         sname = sender.get("name", "Үйлчлүүлэгч")
 
                         # Өөрийн хуудасны коммент болон өөрийн хариуг алгасах
-                        if sid == page_id or "huree.site" in msg.lower() or "чатаар тань илгээлээ" in msg:
+                        if (
+                            sid == page_id
+                            or "huree.site" in msg.lower()
+                            or "чатаар тань илгээлээ" in msg
+                            or "чатаар тань шууд илгээлээ" in msg
+                            or "чатаа шалгаарай" in msg
+                        ):
                             continue
 
                         # Хэрэв өмнө нь боловсруулагдаагүй бол шууд хариулах
@@ -558,16 +596,22 @@ async def execute_mobile_command(
         updates["default_public_reply"] = set_public_reply
 
     if set_price_single or set_price_all or set_link:
-        link = set_link or "https://www.huree.site"
+        link = set_link or settings.get("web_short_url", database.WEB_SHORT_URL)
+        android_link = settings.get("android_short_url", database.ANDROID_SHORT_URL)
+        ios_link = settings.get("ios_short_url", database.IOS_SHORT_URL)
         p_single = set_price_single or "3,900₮"
         p_all = set_price_all or "15,900₮"
 
         updates["default_private_reply"] = (
-            f"Сайн байна уу! 🎬🍿\n\n"
-            f"{link} энэ сайтаар ороод бүртгүүлээд Монгол хэлтэй чанартай бичлэгтэй 1000+ кино Хүрээ дээр бий!\n\n"
-            f"🔹 1 кино — {p_single}\n"
-            f"🔹 Бүх кино — {p_all}\n\n"
-            f"QPay-ээр төлөөд үзэх эрхээ шууд нээгээрэй. Өдөр бүр шинэ кино нэмэгдэнэ! ✨"
+            "Сайн байна уу! 🎬🍿 Киногоо шууд үзэхэд ердөө 3 алхам:\n\n"
+            "1️⃣ Доорх холбоосоор орох (Вэб эсвэл Апп):\n"
+            f"🌐 Вэб: {link}\n"
+            f"🤖 Android: {android_link}\n"
+            f"🍎 iPhone: {ios_link}\n\n"
+            "2️⃣ Бүртгүүлээд үзэх киногоо сонгоно (1000+ Монгол хэлтэй кино)\n"
+            "3️⃣ QPay-ээр төлөөд 1 секундэд шууд үзнэ:\n"
+            f"🔹 1 кино — {p_single} | 🔹 Бүх кино (VIP) — {p_all}\n\n"
+            "Орох эсвэл төлөх дээр гацвал энд шууд бичээрэй, тусалъя! ✨"
         )
 
     if updates:
@@ -640,28 +684,34 @@ async def publish_multi_pages(payload: MultiPublishRequest):
     if not target_pages:
         raise HTTPException(status_code=400, detail="Нийтлэх хуудас сонгогдоогүй байна.")
 
-    # Message formatting by boost preset
+    # Message formatting by boost preset (shortened Web + Android + iOS links)
+    web_link = settings.get("web_short_url", database.WEB_SHORT_URL)
+    android_link = settings.get("android_short_url", database.ANDROID_SHORT_URL)
+    ios_link = settings.get("ios_short_url", database.IOS_SHORT_URL)
+    links_footer = f"🌐 Вэб: {web_link}\n🤖 Android апп: {android_link}\n🍎 iPhone апп: {ios_link}"
+
     final_message = payload.message.strip()
     if payload.boost_preset == "standard":
         if "huree.site" not in final_message.lower():
-            final_message += "\n\n🎬 Үзэх холбоос: https://www.huree.site (1 кино 3,900₮ | Бүх кино 15,900₮ QPay)"
+            final_message += f"\n\n{links_footer}\n🔹 1 кино — 3,900₮ | 🔹 Бүх 1000+ кино — 15,900₮ (QPay шууд)"
     elif payload.boost_preset == "vip":
         if "huree.site" not in final_message.lower():
-            final_message += "\n\n🔥 VIP киноны эрхээ QPay-ээр шуурхай нээн үзээрэй: https://www.huree.site (1000+ кино бэлэн)"
+            final_message += f"\n\n🔥 VIP 1000+ киног хязгааргүй үзэх эрх (15,900₮ QPay):\n{links_footer}"
     elif payload.boost_preset == "chat_cta":
-        final_message += "\n\n💬 Кино үзэх холбоосыг шууд авахын тулд доор 'Үзэх' гэж коммент бичээрэй! Манай AI бот чатаар шууд илгээнэ 🍿✨"
+        code = random.randint(11, 99)
+        final_message += f"\n\n👇 БҮТЭН ҮЗЭХ БОЛ доор \"{code}\" гэж коммент бичээрэй — үзэх линк болон апп чатаар шууд очно! ⚡\n{links_footer}"
     elif payload.boost_preset == "qpay_fast":
-        final_message += "\n\n⚡ QPay-ээр шууд төлөөд 1 кино 3,900₮, бүх кино 15,900₮-өөр үзээрэй: https://www.huree.site"
+        final_message += f"\n\n⚡ QPay-ээр 1 секундэд нээгээд үзээрэй (1 кино 3,900₮ | Бүх кино 15,900₮):\n{links_footer}"
 
     # Auto-reply templates to bind to this post
-    pub_reply = payload.custom_public_reply or "Сайн байна уу! Кино үзэх холбоос болон үнийн дэлгэрэнгүйг хувийн чатаар тань илгээлээ. Та чатаа шалгаарай 🍿✨"
+    pub_reply = payload.custom_public_reply or database.HUREE_COMMENT_REPLY
     if payload.boost_preset == "vip":
         priv_reply = (
-            "Сайн байна уу! 🔥\n\n"
-            "VIP киноны урамшуулал зарлагдлаа! https://www.huree.site сайтаар ороод 1000+ киноноос хүссэнээ үзээрэй.\n\n"
-            "🔹 1 кино — 3,900₮\n"
-            "🔹 Бүх кино — 15,900₮\n\n"
-            "QPay-ээр шууд төлөөд эрхээ нээнэ үү! 🎬✨"
+            "Сайн байна уу! 🔥 VIP 1000+ кино үзэхэд ердөө 3 алхам:\n\n"
+            f"1️⃣ Холбоосоор орох:\n{links_footer}\n"
+            "2️⃣ Бүртгүүлээд киногоо сонгох\n"
+            "3️⃣ QPay-ээр төлөх (1 кино 3,900₮ | Бүх кино 15,900₮) -> 1 секундэд нээгдэнэ!\n\n"
+            "Гацсан зүйл байвал энд бичээрэй, тусалъя! ✨"
         )
     else:
         priv_reply = payload.custom_private_reply or settings.get("default_private_reply", database.HUREE_PROMO_TEXT)
@@ -813,16 +863,23 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
     pname = primary["page_name"]
     tok = primary["access_token"]
 
-    # Message formatting
+    # Message formatting (shortened Web + Android + iOS links)
+    settings = database.get_settings()
+    web_link = settings.get("web_short_url", database.WEB_SHORT_URL)
+    android_link = settings.get("android_short_url", database.ANDROID_SHORT_URL)
+    ios_link = settings.get("ios_short_url", database.IOS_SHORT_URL)
+    links_footer = f"🌐 Вэб: {web_link}\n🤖 Android апп: {android_link}\n🍎 iPhone апп: {ios_link}"
+
     final_message = payload.message.strip()
     if payload.boost_preset == "standard" and "huree.site" not in final_message.lower():
-        final_message += "\n\n🎬 Үзэх холбоос: https://www.huree.site (1 кино 3,900₮ | Бүх кино 15,900₮ QPay)"
+        final_message += f"\n\n{links_footer}\n🔹 1 кино — 3,900₮ | 🔹 Бүх 1000+ кино — 15,900₮ (QPay шууд)"
     elif payload.boost_preset == "vip" and "huree.site" not in final_message.lower():
-        final_message += "\n\n🔥 VIP киноны эрхээ QPay-ээр шуурхай нээн үзээрэй: https://www.huree.site (1000+ кино бэлэн)"
+        final_message += f"\n\n🔥 VIP 1000+ киног хязгааргүй үзэх эрх (15,900₮ QPay):\n{links_footer}"
     elif payload.boost_preset == "chat_cta":
-        final_message += "\n\n💬 Кино үзэх холбоосыг шууд авахын тулд доор 'Үзэх' гэж коммент бичээрэй! Манай AI бот чатаар шууд илгээнэ 🍿✨"
+        code = random.randint(11, 99)
+        final_message += f"\n\n👇 БҮТЭН ҮЗЭХ БОЛ доор \"{code}\" гэж коммент бичээрэй — үзэх линк болон апп чатаар шууд очно! ⚡\n{links_footer}"
     elif payload.boost_preset == "qpay_fast":
-        final_message += "\n\n⚡ QPay-ээр шууд төлөөд 1 кино 3,900₮, бүх кино 15,900₮-өөр үзээрэй: https://www.huree.site"
+        final_message += f"\n\n⚡ QPay-ээр 1 секундэд нээгээд үзээрэй (1 кино 3,900₮ | Бүх кино 15,900₮):\n{links_footer}"
 
     # Finish upload on primary page via graph-video endpoint
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -877,51 +934,103 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
     else:
         remaining_pages = [p for p in all_pages if str(p["page_id"]) in target_ids and str(p["page_id"]) != pid]
 
-    # Explicitly whitelist all target pages on Meta for crossposting
-    try:
-        allow_payload = [{"page_id": str(p["page_id"]), "allow": True} for p in (remaining_pages or all_pages)]
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            await client.post(
-                f"https://graph.facebook.com/v21.0/{payload.video_id}",
-                data={
-                    "allow_crossposting_for_pages": json.dumps(allow_payload),
-                    "access_token": tok
-                }
-            )
-    except Exception as allow_err:
-        print(f"[Allow Crossposting Warning]: {allow_err}")
+    # Step 1: Wait for video to be fully processed before crossposting (max 90s)
+    video_ready = False
+    for wait_attempt in range(18):  # 18 x 5s = 90 seconds max
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as check_client:
+                vcheck = await check_client.get(
+                    f"https://graph.facebook.com/v21.0/{payload.video_id}",
+                    params={"fields": "status", "access_token": tok}
+                )
+                vdata = vcheck.json()
+                vstatus = vdata.get("status", {}).get("video_status", "")
+                if vstatus == "ready":
+                    video_ready = True
+                    break
+                elif vstatus == "error":
+                    break
+        except Exception:
+            pass
+        await asyncio.sleep(5)
 
-    # Replicate instantly across all selected pages using Facebook Native Crossposting API (<1s per page, handles 500MB+)
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    # Step 2: Explicitly whitelist all target pages on Meta for crossposting
+    if video_ready:
+        try:
+            allow_payload = [{"page_id": str(p["page_id"]), "allow": True} for p in (remaining_pages or all_pages)]
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    f"https://graph.facebook.com/v21.0/{payload.video_id}",
+                    data={
+                        "allow_crossposting_for_pages": json.dumps(allow_payload),
+                        "access_token": tok
+                    }
+                )
+        except Exception as allow_err:
+            print(f"[Allow Crossposting Warning]: {allow_err}")
+
+    # Step 3: Replicate to all selected pages
+    # Strategy: Try crosspost first; if "No permission to reuse" => fallback to direct URL upload
+    primary_video_url = f"https://www.facebook.com/video/{payload.video_id}/"
+
+    async with httpx.AsyncClient(timeout=60.0) as client:
         for p in remaining_pages:
             r_pid = str(p["page_id"])
             r_name = p["page_name"]
             r_tok = p["access_token"]
+
             r_post_id = None
             err_msg = None
 
-            try:
-                cp_res = await client.post(
-                    f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
-                    data={
-                        "crossposted_video_id": payload.video_id,
-                        "description": final_message,
-                        "access_token": r_tok
-                    }
-                )
-                cp_data = cp_res.json()
-                if cp_res.status_code == 200 and ("id" in cp_data or "post_id" in cp_data):
-                    r_post_id = str(cp_data.get("post_id") or cp_data.get("id"))
-                else:
-                    raw_err = cp_data.get("error", {}).get("message", "Crosspost failed")
-                    if "No permission due to music rights" in raw_err:
-                        err_msg = "Meta дууны эрх илрүүлсэн тул зөвхөн Facebook сайт дээрээс Share хийж болно"
-                    elif "No permission to reuse video" in raw_err:
-                        err_msg = "Facebook видеог боловсруулж байна. Түр хүлээгээд 'Дахин нийтлэх' дарна уу"
+            # Try crosspost first (only if video is ready)
+            crosspost_tried = False
+            if video_ready:
+                try:
+                    crosspost_tried = True
+                    cp_res = await client.post(
+                        f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
+                        data={
+                            "crossposted_video_id": payload.video_id,
+                            "description": final_message,
+                            "access_token": r_tok
+                        }
+                    )
+                    cp_data = cp_res.json()
+                    if cp_res.status_code == 200 and ("id" in cp_data or "post_id" in cp_data):
+                        r_post_id = str(cp_data.get("post_id") or cp_data.get("id"))
                     else:
-                        err_msg = raw_err
-            except Exception as e:
-                err_msg = str(e)
+                        raw_err = cp_data.get("error", {}).get("message", "")
+                        if "music rights" in raw_err.lower():
+                            err_msg = "Meta дууны эрх илрүүлсэн — зөвхөн Facebook сайт дээрээс Share хийж болно"
+                            crosspost_tried = False  # Don't retry, music rights won't change
+                        else:
+                            # Crosspost failed for other reason (not ready / no permission)
+                            err_msg = raw_err
+                            crosspost_tried = True  # Will try fallback below
+                except Exception as e:
+                    err_msg = str(e)
+                    crosspost_tried = True
+
+            # Fallback: upload video by file_url using this page's own token
+            if crosspost_tried and not r_post_id and "music rights" not in (err_msg or ""):
+                try:
+                    fb_res = await client.post(
+                        f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
+                        data={
+                            "file_url": primary_video_url,
+                            "description": final_message,
+                            "access_token": r_tok
+                        },
+                        timeout=60.0
+                    )
+                    fb_data = fb_res.json()
+                    if fb_res.status_code == 200 and ("id" in fb_data or "post_id" in fb_data):
+                        r_post_id = str(fb_data.get("post_id") or fb_data.get("id"))
+                        err_msg = None
+                    else:
+                        err_msg = fb_data.get("error", {}).get("message", err_msg or "Upload fallback failed")
+                except Exception as fe:
+                    err_msg = err_msg or str(fe)
 
             if r_post_id:
                 r_post_url = f"https://www.facebook.com/reel/{r_post_id}/"
@@ -1046,7 +1155,15 @@ async def crosspost_existing_endpoint(payload: ReCrosspostRequest):
             except Exception:
                 pass
     if not msg:
-        msg = "🎬✨ ШИНЭ КИНО: Үзэх холбоос: https://www.huree.site (1 кино 3,900₮ | Бүх кино 15,900₮ QPay)"
+        code = random.randint(11, 99)
+        msg = (
+            f"🎬✨ ШИНЭ КИНО бүрэн эхээрээ орлоо!\n"
+            f"👇 БҮТЭН ҮЗЭХ БОЛ доор \"{code}\" гэж коммент бичээрэй (чатаар шууд очно ⚡)\n"
+            f"🌐 Вэб: {database.WEB_SHORT_URL}\n"
+            f"🤖 Android: {database.ANDROID_SHORT_URL}\n"
+            f"🍎 iPhone: {database.IOS_SHORT_URL}\n"
+            f"🔹 1 кино — 3,900₮ | Бүх 1000+ кино — 15,900₮ (QPay)"
+        )
 
     target_ids = [str(x) for x in payload.target_page_ids]
     if "all" in target_ids:
@@ -1231,3 +1348,4 @@ async def ai_craft_caption_endpoint(payload: CaptionCraftRequest):
         settings=settings
     )
     return res
+

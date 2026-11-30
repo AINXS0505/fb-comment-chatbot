@@ -1,4 +1,4 @@
-import os
+﻿import os
 import sqlite3
 import json
 from datetime import datetime
@@ -44,15 +44,25 @@ DEFAULT_PAGES = [
     }
 ]
 
+WEB_SHORT_URL = "https://huree.site"
+ANDROID_APP_FULL_URL = "https://drive.google.com/file/d/1Ydl42GjFsFFkxscaMLhdddFfrD7QqC2M/view"
+IOS_APP_FULL_URL = "https://apps.apple.com/us/app/%D1%85%D2%AF%D1%80%D1%8D%D1%8D/id6832608366"
+ANDROID_SHORT_URL = "https://fb-comment-chatbot.vercel.app/a"
+IOS_SHORT_URL = "https://apps.apple.com/app/id6832608366"
+
 HUREE_PROMO_TEXT = (
-    "Сайн байна уу! 🎬🍿\n\n"
-    "https://www.huree.site энэ сайтаар ороод бүртгүүлээд Монгол хэлтэй чанартай бичлэгтэй 1000+ кино Хүрээ дээр бий!\n\n"
-    "🔹 1 кино — 3,900₮\n"
-    "🔹 Бүх кино — 15,900₮\n\n"
-    "QPay-ээр төлөөд үзэх эрхээ шууд нээгээрэй. Өдөр бүр шинэ кино нэмэгдэнэ! ✨"
+    "Сайн байна уу! 🎬🍿 Киногоо шууд үзэхэд ердөө 3 алхам:\n\n"
+    "1️⃣ Доорх холбоосоор орох (Вэб эсвэл Апп):\n"
+    f"🌐 Вэб: {WEB_SHORT_URL}\n"
+    f"🤖 Android: {ANDROID_SHORT_URL}\n"
+    f"🍎 iPhone: {IOS_SHORT_URL}\n\n"
+    "2️⃣ Бүртгүүлээд үзэх киногоо сонгоно (1000+ Монгол хэлтэй кино)\n"
+    "3️⃣ QPay-ээр төлөөд 1 секундэд шууд үзнэ:\n"
+    "🔹 1 кино — 3,900₮ | 🔹 Бүх кино (VIP) — 15,900₮\n\n"
+    "Орох эсвэл төлөх дээр гацвал энд шууд бичээрэй, тусалъя! ✨"
 )
 
-HUREE_COMMENT_REPLY = "Сайн байна уу! Кино үзэх холбоос болон үнийн мэдээллийг хувийн чатаар тань илгээлээ. Та чатаа шалгаарай 🍿✨"
+HUREE_COMMENT_REPLY = "Сайн байна уу! Бүтэн үзэх линк болон апп татах холбоосыг чатаар тань шууд илгээлээ. Чатаа шалгаарай 🍿✨"
 
 def get_connection():
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
@@ -144,18 +154,25 @@ def init_db():
         "gemini_api_key": os.environ.get("GEMINI_API_KEY", "AQ.Ab8RN6LVjzYr-3IkmpO_LYDjaLtvk5DW6Aisl5yzFLdORjWqMw"),
         "gemini_model": "gemini-3.8-flash",
         "system_prompt": (
-            "Та 'Хүрээ Кино' (https://www.huree.site), 'Nice Drama Ai', 'WOW Mini Drama' хуудсуудын найрсаг онлайн зөвлөх туслах юм.\n"
-            "Үндсэн мэдээлэл:\n"
-            "- Вэбсайт: https://www.huree.site\n"
-            "- Нийт киноны тоо: 1,000 гаруй (1000+) Монгол хэлтэй чанартай кино, mini drama бэлэн байгаа бөгөөд өдөр бүр шинэ кино нэмэгддэг.\n"
-            "- Үнэ: 1 кино — 3,900₮, Бүх киног үзэх VIP багц — 15,900₮ (1000+ бүх киног хязгааргүй үзнэ).\n"
-            "- Төлбөр: QPay-ээр шууд төлөөд 1 секундын дотор үзэх эрхээ нээнэ.\n"
-            "- Хэрхэн үзэх: https://www.huree.site сайт руу ороод бүртгүүлэн, киногоо сонгоод төлбөрөө хийж утас эсвэл компьютерээсээ шууд үзнэ.\n"
+            "Та 'Хүрээ Кино' (https://huree.site), 'Nice Drama Ai', 'WOW Mini Drama' хуудсуудын найрсаг онлайн туслах юм.\n"
+            "Үндсэн мэдээлэл (Бүх линк богино хэлбэрээр):\n"
+            f"- Вэбсайт: {WEB_SHORT_URL}\n"
+            f"- Android апп: {ANDROID_SHORT_URL}\n"
+            f"- iPhone (iOS) апп: {IOS_SHORT_URL}\n"
+            "- Нийт кино: 1,000+ Монгол хэлтэй шилдэг кино, mini drama (өдөр бүр шинэ кино нэмэгдэнэ).\n"
+            "- Үнэ: 1 кино — 3,900₮ | Бүх 1000+ кино (VIP) — 15,900₮.\n"
+            "- Төлбөр: Бүх банкны QPay-ээр төлөөд 1 секундэд шууд нээгдэнэ.\n"
             "Дүрэм:\n"
-            "1. Хэрэглэгчийн асуултад (хэдэн кинотой вэ, үнэ хэд вэ, хаанаас үзэх вэ г.м) яг тодорхой, эелдэг, дэлгэрэнгүй хариулна.\n"
-            "2. Коммент доор (public_reply): Асуултад нь шууд товч хариулаад, линк болон дэлгэрэнгүй мэдээллийг хувийн чатаар илгээсэн тухай 1-2 өгүүлбэрээр бичнэ.\n"
-            "3. Хувийн чатаар (private_reply): Асуултын дэлгэрэнгүй хариу, https://www.huree.site линк, үнэ (3,900₮ / 15,900₮), QPay зааврыг бүрэн дэлгэрэнгүй илгээнэ."
+            "1. Богино, ойлгомжтой, шат дараалсан хариу бичиж, хэрэглэгчийг апп эсвэл сайтад ороод киногоо үзэх хүртэл нь найрсаг чиглүүлнэ.\n"
+            "2. Хэрэв хэрэглэгч 2 оронтой тоо (ж: 22, 45) эсвэл 'үзэх', 'линк' гэж бичвэл шууд вэб + Android + iPhone богино линк, 3 алхамт заавар, үнийг явуулна.\n"
+            "3. Коммент доор (public_reply): 1 богино өгүүлбэрээр эелдэг хариулаад, линк болон аппыг чатаар илгээсэн тухай бичнэ.\n"
+            "4. Хувийн чатаар (private_reply): Нуршихгүй, цэгцтэй, ойлгомжтойгоор Вэб/Android/iPhone богино линкүүд, үнэ, QPay зааврыг өгөөд 'Орох эсвэл төлөх дээр гацвал бичээрэй!' гэж чиглүүлнэ."
         ),
+        "web_short_url": WEB_SHORT_URL,
+        "android_app_full_url": ANDROID_APP_FULL_URL,
+        "ios_app_full_url": IOS_APP_FULL_URL,
+        "android_short_url": ANDROID_SHORT_URL,
+        "ios_short_url": IOS_SHORT_URL,
         "fb_page_access_token": DEFAULT_PAGES[0]["access_token"],
         "fb_verify_token": os.environ.get("VERIFY_TOKEN", "fb_chatbot_secret_verify_token"),
         "fb_app_secret": os.environ.get("APP_SECRET", "1125905093581533"),
@@ -237,6 +254,7 @@ def get_page_token(page_id: str) -> Optional[str]:
         if p["page_id"] == page_id:
             return p["access_token"]
     return get_settings().get("fb_page_access_token", "")
+
 def get_connected_pages() -> List[Dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
@@ -475,3 +493,4 @@ def delete_facebook_group(group_id: int):
     cursor.execute("DELETE FROM facebook_groups WHERE id = ?", (group_id,))
     conn.commit()
     conn.close()
+

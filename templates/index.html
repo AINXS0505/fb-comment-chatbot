@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="mn">
 <head>
   <meta charset="UTF-8">
@@ -357,8 +357,8 @@
                 <label class="cursor-pointer p-3.5 rounded-xl border border-slate-200 hover:border-slate-300 flex items-start space-x-3 transition">
                   <input type="radio" name="boost_preset" value="chat_cta" class="mt-1 text-indigo-600 focus:ring-indigo-500">
                   <div>
-                    <span class="block text-xs font-bold text-slate-800">💬 Чат руу татах CTA (Call-to-Action)</span>
-                    <span class="block text-[11px] text-slate-500 mt-0.5">'Үзэх' гэж коммент бичүүлж, Messenger-ээр линкийг автоматаар явуулна</span>
+                    <span class="block text-xs font-bold text-slate-800">💬 Чат руу татах CTA (2 оронтой код)</span>
+                    <span class="block text-[11px] text-slate-500 mt-0.5">Санамсаргүй 2 оронтой тоо (ж: 22) коммент бичүүлж, богино вэб + апп линк автоматаар явуулна</span>
                   </div>
                 </label>
 
@@ -447,6 +447,7 @@
               </div>
               <span id="publish-result-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800"></span>
             </div>
+
             <!-- Page Post Links -->
             <div class="space-y-2" id="publish-result-links">
               <!-- Rendered via JS -->
@@ -607,8 +608,8 @@
             </div>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Вэбсайт линк</label>
-            <input type="text" id="cmd-link" value="https://www.huree.site" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono text-indigo-600">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Вэбсайт линк (Богино)</label>
+            <input type="text" id="cmd-link" value="https://huree.site" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono text-indigo-600">
           </div>
           <button type="submit" class="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-xl text-sm transition shadow-sm">
             Үнэ & Мэдээллийг шинэчлэх
@@ -897,7 +898,6 @@
 
   </main>
 
-  
   <!-- Modal for Creating/Editing Post Rule -->
   <div id="rule-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
@@ -1348,8 +1348,6 @@
       document.getElementById('selected-file-icon').className = isVideo ? 'fa-solid fa-file-video' : 'fa-solid fa-file-image';
 
       updateMediaPreview();
-
-    
       showToast(`📁 Файл сонгогдлоо: ${file.name}`);
     }
 
@@ -1794,14 +1792,14 @@
           varBox.classList.remove('hidden');
         }
 
-        showToast('Gemini AI вирал тайлбаруудыг амжилттай үүсгэлээ!');
+        showToast(data.trigger_code
+          ? `AI ухаалаг пост бэлтгэлээ! (Коммент код: ${data.trigger_code})`
+          : 'Gemini AI вирал тайлбаруудыг амжилттай үүсгэлээ!');
       } catch (e) {
         alert('AI үүсгэхэд алдаа гарлаа: ' + e.message);
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<i class="fa-solid fa-sparkles mr-1"></i> Текст үүсгэх`;
-
-      
       }
     }
 
@@ -2038,10 +2036,24 @@
       // Render direct links
       const linksContainer = document.getElementById('publish-result-links');
       if (linksContainer && data.results) {
-        linksContainer.innerHTML = data.results.map(r => `
-          <div class="flex items-center justify-between p-3 rounded-xl border ${r.success ? 'bg-emerald-50/60 border-emerald-200' : 'bg-rose-50/60 border-rose-200'} text-xs">
+        linksContainer.innerHTML = data.results.map(r => {
+          let errorLabel = r.error || 'Нийтлэхэд алдаа гарлаа';
+          let isProcessing = false;
+          if (!r.success) {
+            if (errorLabel.includes('No permission to reuse video') || errorLabel.includes('reuse video') || errorLabel.includes('#200')) {
+              errorLabel = '🕐 Видео боловсруулагдаж байна — "Дахин нийтлэх" товчийг дарна уу';
+              isProcessing = true;
+            } else if (errorLabel.includes('боловсруулж байна') || errorLabel.includes('processing')) {
+              errorLabel = '🕐 Facebook боловсруулж байна — түр хүлээнэ үү';
+              isProcessing = true;
+            } else if (errorLabel.includes('music rights') || errorLabel.includes('дууны эрх')) {
+              errorLabel = '🎵 Meta дууны эрх илрүүлсэн — Facebook сайт дээрээс Share хийнэ үү';
+            }
+          }
+          return `
+          <div class="flex items-center justify-between p-3 rounded-xl border ${r.success ? 'bg-emerald-50/60 border-emerald-200' : isProcessing ? 'bg-amber-50/60 border-amber-300' : 'bg-rose-50/60 border-rose-200'} text-xs">
             <div class="flex items-center space-x-2 truncate">
-              <i class="fa-brands fa-facebook ${r.success ? 'text-blue-600' : 'text-rose-500'}"></i>
+              <i class="fa-brands fa-facebook ${r.success ? 'text-blue-600' : isProcessing ? 'text-amber-500' : 'text-rose-500'}"></i>
               <span class="font-bold text-slate-800">${r.page_name}</span>
             </div>
             ${r.success ? `
@@ -2049,18 +2061,27 @@
                 <span>Facebook дээр үзэх</span> <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
               </a>
             ` : `
-              <span class="text-rose-600 font-medium truncate max-w-xs">${r.error}</span>
+              <span class="${isProcessing ? 'text-amber-700' : 'text-rose-600'} font-medium truncate max-w-xs">${errorLabel}</span>
             `}
-          </div>
-        `).join('');
+          </div>`;
+        }).join('');
 
-        if (data.results.some(r => !r.success)) {
+        const hasFailures = data.results.some(r => !r.success);
+        const isVideoPost = data.results.some(r => r.success && r.post_url && r.post_url.includes('reel'))
+                         || (data.video_id && data.video_id.length > 0);
+        if (hasFailures) {
+          const failedCount = data.results.filter(r => !r.success).length;
           linksContainer.innerHTML += `
-            <div class="mt-2.5 p-3 bg-indigo-50/90 border border-indigo-200 rounded-xl flex items-center justify-between gap-2">
-              <span class="text-xs text-indigo-900 font-semibold"><i class="fa-solid fa-bolt text-indigo-600 mr-1"></i> Зарим хуудас руу одоо 1 товшилтоор дахин түгээх:</span>
-              <button type="button" onclick="replicateFailedNow('${data.video_id || ""}', '${encodeURIComponent(caption)}')" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-                <i class="fa-solid fa-arrows-rotate"></i> Бусад хуудсанд түгээх
-              </button>
+            <div class="mt-2.5 p-3 bg-amber-50/90 border border-amber-300 rounded-xl">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span class="text-xs text-amber-900 font-semibold"><i class="fa-solid fa-clock text-amber-600 mr-1"></i> ${failedCount} хуудас боловсруулагдаагүй байна</span>
+                  <p class="text-[10px] text-amber-700 mt-0.5">Facebook видео боловсруулж дуусаагүй байж магадгүй. 1-2 минутын дараа доорх товч дарна уу.</p>
+                </div>
+                <button type="button" onclick="replicateFailedNow('${data.video_id || ""}', '${encodeURIComponent(caption)}')" class="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap">
+                  <i class="fa-solid fa-arrows-rotate"></i> Дахин нийтлэх
+                </button>
+              </div>
             </div>
           `;
         }
@@ -2162,7 +2183,7 @@
       }
 
       const caption = (document.getElementById('pub-caption') ? document.getElementById('pub-caption').value : '').trim() ||
-        "🎬✨ ШИНЭ КИНО: Үзэх холбоос: https://www.huree.site (1 кино 3,900₮ | Бүх кино 15,900₮ QPay)";
+        "🎬✨ ШИНЭ КИНО бүрэн эхээрээ орлоо!\n🌐 Вэб: https://huree.site\n🤖 Android: https://fb-comment-chatbot.vercel.app/a\n🍎 iPhone: https://apps.apple.com/app/id6832608366\n🔹 1 кино 3,900₮ | Бүх кино 15,900₮ (QPay)";
 
       renderPerPagePublisherBoard(vidId, caption, null);
     }
@@ -2243,7 +2264,7 @@
           actionBtn = `<button type="button" onclick="publishToSpecificPage('${p.id}')" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition shadow-sm whitespace-nowrap flex items-center gap-1"><i class="fa-solid fa-rotate-right"></i> Дахин оролдох</button>`;
         } else {
           statusBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">Хүлээгдэж буй</span>`;
-                    actionBtn = `<button type="button" onclick="publishToSpecificPage('${p.id}')" class="px-3.5 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg text-xs font-bold transition shadow-sm whitespace-nowrap flex items-center gap-1"><i class="fa-solid fa-paper-plane text-[10px]"></i> Энэ хуудсанд нийтлэх</button>`;
+          actionBtn = `<button type="button" onclick="publishToSpecificPage('${p.id}')" class="px-3.5 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-lg text-xs font-bold transition shadow-sm whitespace-nowrap flex items-center gap-1"><i class="fa-solid fa-paper-plane text-[10px]"></i> Энэ хуудсанд нийтлэх</button>`;
         }
 
         return `
@@ -2313,7 +2334,7 @@
 
       const caption = (document.getElementById('board-caption-input') ? document.getElementById('board-caption-input').value : '').trim() ||
         (document.getElementById('pub-caption') ? document.getElementById('pub-caption').value : '').trim() ||
-        '🎬 Үзэх холбоос: https://www.huree.site (1 кино 3,900₮ | Бүх кино 15,900₮ QPay)';
+        '🎬 ШИНЭ КИНО!\n🌐 Вэб: https://huree.site\n🤖 Android: https://fb-comment-chatbot.vercel.app/a\n🍎 iPhone: https://apps.apple.com/app/id6832608366\n🔹 1 кино 3,900₮ | Бүх кино 15,900₮ (QPay)';
 
       boardPagesState[pageId] = boardPagesState[pageId] || {};
       boardPagesState[pageId].status = 'uploading';

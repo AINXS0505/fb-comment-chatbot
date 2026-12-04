@@ -378,6 +378,14 @@
                   Нийтлэгдсэн шинэ постод ирэх бүх комментод энэ коммандаар автоматаар хариулах дүрэм шууд үүсгэх
                 </label>
               </div>
+
+              <!-- AI Content (Made with AI) Disclosure Checkbox -->
+              <div class="flex items-center space-x-2.5 p-3 bg-indigo-50/70 rounded-xl border border-indigo-200 mt-2">
+                <input type="checkbox" id="pub-ai-content" checked class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 border-indigo-300">
+                <label for="pub-ai-content" class="text-xs text-indigo-900 font-semibold cursor-pointer">
+                  🤖 AI контент (AI Info / Made with AI) тэмдэглэгээг видео пост бүрд идэвхжүүлэх
+                </label>
+              </div>
             </div>
 
             <!-- Submit Button -->
@@ -1877,6 +1885,7 @@
 
                   progressStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-indigo-600"></i> [${i+1}/${selectedPageIds.length}] ${pName} дээр нийтэлж байна...`;
 
+                  const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
                   const finishRes = await fetch('/api/video-upload/finish-and-replicate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1887,7 +1896,8 @@
                       target_page_ids: [pid],
                       message: caption,
                       boost_preset: boostPreset,
-                      auto_create_rule: autoRule
+                      auto_create_rule: autoRule,
+                      is_ai_generated: isAiContent
                     })
                   });
 
@@ -1989,6 +1999,7 @@
 
       const boostPreset = document.querySelector('input[name="boost_preset"]:checked').value;
       const autoRule = document.getElementById('pub-auto-rule').checked;
+      const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
 
       btn.disabled = true;
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> ${selectedPageIds.length} хуудсанд зэрэг нийтэлж байна...`;
@@ -2003,7 +2014,8 @@
             media_type: mediaType,
             media_url: finalMediaUrl || null,
             boost_preset: boostPreset,
-            auto_create_rule: autoRule
+            auto_create_rule: autoRule,
+            is_ai_generated: isAiContent
           })
         });
 
@@ -2120,7 +2132,8 @@
             target_page_ids: ['all'],
             message: caption,
             boost_preset: 'standard',
-            auto_create_rule: true
+            auto_create_rule: true,
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
           })
         });
         const data = await res.json();
@@ -2349,6 +2362,7 @@
             renderBoardCards();
           }, pageId);
 
+          const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
           const finishRes = await fetch('/api/video-upload/finish-and-replicate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2359,7 +2373,8 @@
               target_page_ids: [pageId],
               message: caption,
               boost_preset: 'standard',
-              auto_create_rule: true
+              auto_create_rule: true,
+              is_ai_generated: isAiContent
             })
           });
 
@@ -2401,7 +2416,8 @@
             target_page_ids: [pageId],
             message: caption,
             boost_preset: 'standard',
-            auto_create_rule: true
+            auto_create_rule: true,
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
           })
         });
         const data = await res.json();
@@ -2614,7 +2630,8 @@
           body: JSON.stringify({
             video_id: _currentCrosspostVidId,
             target_page_ids: selectedPids,
-            message: document.getElementById('crosspost-preview-caption').value
+            message: document.getElementById('crosspost-preview-caption').value,
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
           })
         });
         const data = await res.json();

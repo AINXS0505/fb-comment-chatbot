@@ -1,4 +1,4 @@
-import hmac
+﻿import hmac
 import hashlib
 import urllib.parse
 import httpx
@@ -6,6 +6,8 @@ from typing import Dict, Any, Optional, List
 
 GRAPH_API_VERSION = "v21.0"
 GRAPH_API_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
+GRAPH_API_AI_VERSION = "v27.0"
+GRAPH_API_AI_URL = f"https://graph.facebook.com/{GRAPH_API_AI_VERSION}"
 
 def verify_signature(raw_body: bytes, signature_header: str, app_secret: str) -> bool:
     """
@@ -106,22 +108,81 @@ async def send_direct_chat_reply(recipient_id: str, message: str, access_token: 
 
 # --- NEW MULTI-PAGE PUBLISHING & DISTRIBUTION LOGIC ---
 
+async def apply_ai_generated_label(
+    post_or_video_id: str,
+    page_id: str,
+    access_token: str,
+    is_ai_generated: bool = True
+) -> Dict[str, Any]:
+    """
+    Meta Graph API v27.0 ашиглан Facebook видео/постод 'AI info / Made with AI'
+    (is_ai_generated=true) тэмдэглэгээг идэвхжүүлэх.
+    """
+    if not access_token or not post_or_video_id or not is_ai_generated:
+        return {"success": False, "skipped": True}
+
+    candidate_ids = [str(post_or_video_id)]
+    if page_id and "_" not in str(post_or_video_id):
+        candidate_ids.append(f"{page_id}_{post_or_video_id}")
+
+    last_resp = {}
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            # First check if video node exposes a linked post_id
+            try:
+                info_res = await client.get(
+                    f"{GRAPH_API_AI_URL}/{post_or_video_id}",
+                    params={"fields": "id,post_id", "access_token": access_token}
+                )
+                if info_res.status_code == 200:
+                    linked_post_id = info_res.json().get("post_id")
+                    if linked_post_id and str(linked_post_id) not in candidate_ids:
+                        candidate_ids.insert(0, str(linked_post_id))
+            except Exception:
+                pass
+
+            for cid in candidate_ids:
+                try:
+                    resp = await client.post(
+                        f"{GRAPH_API_AI_URL}/{cid}",
+                        data={
+                            "is_ai_generated": "true",
+                            "access_token": access_token
+                        }
+                    )
+                    data = resp.json()
+                    last_resp = data
+                    if resp.status_code == 200 and not data.get("error"):
+                        print(f"[AI Label Applied] Target: {cid}, Response: {data}")
+                        return {"success": True, "target_id": cid, "response": data}
+                except Exception as inner_e:
+                    last_resp = {"error": str(inner_e)}
+    except Exception as e:
+        print(f"[AI Label Exception] {post_or_video_id}: {e}")
+        return {"success": False, "error": str(e)}
+
+    print(f"[AI Label Notice] Target: {post_or_video_id}, LastResp: {last_resp}")
+    return {"success": False, "response": last_resp}
+
+
 async def publish_post_to_page(
     page_id: str,
     access_token: str,
     message: str,
     media_type: str = "text",
     media_url: Optional[str] = None,
-    link_url: Optional[str] = None
+    link_url: Optional[str] = None,
+    is_ai_generated: bool = True
 ) -> Dict[str, Any]:
     """
     Facebook Page дээр зураг/постер, видео, эсвэл текст пост нийтлэх.
     - Image: POST /{page_id}/photos (url, caption)
-    - Video: POST /{page_id}/videos (file_url, description)
+    - Video: POST /{page_id}/videos (file_url, description, is_ai_generated)
     - Text/Link: POST /{page_id}/feed (message, link)
     """
     if not access_token:
         return {"success": False, "error": f"Page {page_id} access token missing"}
+
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             if media_type == "image" and media_url:
@@ -133,13 +194,18 @@ async def publish_post_to_page(
                 }
                 resp = await client.post(url, data=payload)
             elif media_type == "video" and media_url:
-                url = f"{GRAPH_API_URL}/{page_id}/videos"
+                url = f"{GRAPH_API_AI_URL}/{page_id}/videos"
                 payload = {
                     "file_url": media_url,
                     "description": message,
                     "access_token": access_token
                 }
+                if is_ai_generated:
+                    payload["is_ai_generated"] = "true"
                 resp = await client.post(url, data=payload)
+                if resp.status_code != 200 and is_ai_generated and "is_ai_generated" in resp.text:
+                    payload.pop("is_ai_generated", None)
+                    resp = await client.post(f"{GRAPH_API_URL}/{page_id}/videos", data=payload)
             else:
                 url = f"{GRAPH_API_URL}/{page_id}/feed"
                 payload = {
@@ -154,6 +220,9 @@ async def publish_post_to_page(
             if resp.status_code == 200 and ("id" in data or "post_id" in data):
                 raw_post_id = data.get("post_id") or data.get("id")
                 clean_post_id = str(raw_post_id)
+                ai_label_result = None
+                if media_type == "video" and is_ai_generated:
+                    ai_label_result = await apply_ai_generated_label(clean_post_id, page_id, access_token, True)
                 if media_type == "video":
                     post_url = f"https://www.facebook.com/reel/{clean_post_id}/"
                 elif media_type == "image":
@@ -166,6 +235,8 @@ async def publish_post_to_page(
                     "page_id": page_id,
                     "post_id": clean_post_id,
                     "post_url": post_url,
+                    "is_ai_generated": bool(is_ai_generated and media_type == "video"),
+                    "ai_label_result": ai_label_result,
                     "raw_response": data
                 }
             else:

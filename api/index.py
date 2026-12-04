@@ -661,6 +661,7 @@ class MultiPublishRequest(BaseModel):
     link_url: Optional[str] = "https://www.huree.site"
     boost_preset: Optional[str] = "standard"  # "standard", "vip", "chat_cta", "qpay_fast", "custom"
     auto_create_rule: Optional[bool] = True
+    is_ai_generated: Optional[bool] = True
     custom_public_reply: Optional[str] = None
     custom_private_reply: Optional[str] = None
 
@@ -730,7 +731,8 @@ async def publish_multi_pages(payload: MultiPublishRequest):
             message=final_message,
             media_type=payload.media_type or "text",
             media_url=payload.media_url,
-            link_url=payload.link_url
+            link_url=payload.link_url,
+            is_ai_generated=True if payload.is_ai_generated is None else bool(payload.is_ai_generated)
         )
 
         if pub_res.get("success"):
@@ -845,6 +847,7 @@ class VideoUploadFinishRequest(BaseModel):
     message: str
     boost_preset: Optional[str] = "standard"
     auto_create_rule: Optional[bool] = True
+    is_ai_generated: Optional[bool] = True
     custom_public_reply: Optional[str] = None
     custom_private_reply: Optional[str] = None
 
@@ -881,17 +884,32 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
     elif payload.boost_preset == "qpay_fast":
         final_message += f"\n\n⚡ QPay-ээр 1 секундэд нээгээд үзээрэй (1 кино 3,900₮ | Бүх кино 15,900₮):\n{links_footer}"
 
-    # Finish upload on primary page via graph-video endpoint
+    use_ai_label = True if payload.is_ai_generated is None else bool(payload.is_ai_generated)
+
+    # Finish upload on primary page via graph-video endpoint (v27.0 supports is_ai_generated)
+    finish_data = {
+        "upload_phase": "finish",
+        "upload_session_id": payload.upload_session_id,
+        "description": final_message,
+        "access_token": tok
+    }
+    if use_ai_label:
+        finish_data["is_ai_generated"] = "true"
+
     async with httpx.AsyncClient(timeout=30.0) as client:
-        await client.post(
-            f"https://graph-video.facebook.com/v21.0/{pid}/videos",
-            data={
-                "upload_phase": "finish",
-                "upload_session_id": payload.upload_session_id,
-                "description": final_message,
-                "access_token": tok
-            }
+        fin_res = await client.post(
+            f"https://graph-video.facebook.com/v27.0/{pid}/videos",
+            data=finish_data
         )
+        if fin_res.status_code != 200 and use_ai_label and "is_ai_generated" in fin_res.text:
+            finish_data.pop("is_ai_generated", None)
+            await client.post(
+                f"https://graph-video.facebook.com/v21.0/{pid}/videos",
+                data=finish_data
+            )
+
+    if use_ai_label:
+        await facebook_service.apply_ai_generated_label(payload.video_id, pid, tok, True)
 
     primary_post_url = f"https://www.facebook.com/reel/{payload.video_id}/"
     database.save_published_post(
@@ -987,14 +1005,23 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
             if video_ready:
                 try:
                     crosspost_tried = True
+                    cp_payload = {
+                        "crossposted_video_id": payload.video_id,
+                        "description": final_message,
+                        "access_token": r_tok
+                    }
+                    if use_ai_label:
+                        cp_payload["is_ai_generated"] = "true"
                     cp_res = await client.post(
-                        f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
-                        data={
-                            "crossposted_video_id": payload.video_id,
-                            "description": final_message,
-                            "access_token": r_tok
-                        }
+                        f"https://graph-video.facebook.com/v27.0/{r_pid}/videos",
+                        data=cp_payload
                     )
+                    if cp_res.status_code != 200 and use_ai_label and "is_ai_generated" in cp_res.text:
+                        cp_payload.pop("is_ai_generated", None)
+                        cp_res = await client.post(
+                            f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
+                            data=cp_payload
+                        )
                     cp_data = cp_res.json()
                     if cp_res.status_code == 200 and ("id" in cp_data or "post_id" in cp_data):
                         r_post_id = str(cp_data.get("post_id") or cp_data.get("id"))
@@ -1014,15 +1041,25 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
             # Fallback: upload video by file_url using this page's own token
             if crosspost_tried and not r_post_id and "music rights" not in (err_msg or ""):
                 try:
+                    fb_payload = {
+                        "file_url": primary_video_url,
+                        "description": final_message,
+                        "access_token": r_tok
+                    }
+                    if use_ai_label:
+                        fb_payload["is_ai_generated"] = "true"
                     fb_res = await client.post(
-                        f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
-                        data={
-                            "file_url": primary_video_url,
-                            "description": final_message,
-                            "access_token": r_tok
-                        },
+                        f"https://graph-video.facebook.com/v27.0/{r_pid}/videos",
+                        data=fb_payload,
                         timeout=60.0
                     )
+                    if fb_res.status_code != 200 and use_ai_label and "is_ai_generated" in fb_res.text:
+                        fb_payload.pop("is_ai_generated", None)
+                        fb_res = await client.post(
+                            f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
+                            data=fb_payload,
+                            timeout=60.0
+                        )
                     fb_data = fb_res.json()
                     if fb_res.status_code == 200 and ("id" in fb_data or "post_id" in fb_data):
                         r_post_id = str(fb_data.get("post_id") or fb_data.get("id"))
@@ -1033,6 +1070,8 @@ async def finish_and_replicate_video_endpoint(payload: VideoUploadFinishRequest)
                     err_msg = err_msg or str(fe)
 
             if r_post_id:
+                if use_ai_label:
+                    await facebook_service.apply_ai_generated_label(r_post_id, r_pid, r_tok, True)
                 r_post_url = f"https://www.facebook.com/reel/{r_post_id}/"
                 database.save_published_post(
                     page_id=r_pid,
@@ -1133,6 +1172,7 @@ class ReCrosspostRequest(BaseModel):
     message: Optional[str] = ""
     boost_preset: Optional[str] = "standard"
     auto_create_rule: Optional[bool] = True
+    is_ai_generated: Optional[bool] = True
 
 @app.post("/api/crosspost-existing")
 @app.post("/crosspost-existing")
@@ -1193,6 +1233,7 @@ async def crosspost_existing_endpoint(payload: ReCrosspostRequest):
     except Exception as allow_err:
         print(f"[Allow Crossposting Warning]: {allow_err}")
 
+    use_ai_label = True if payload.is_ai_generated is None else bool(payload.is_ai_generated)
     async with httpx.AsyncClient(timeout=30.0) as client:
         for p in pages_to_post:
             r_pid = str(p["page_id"])
@@ -1200,17 +1241,28 @@ async def crosspost_existing_endpoint(payload: ReCrosspostRequest):
             r_tok = p["access_token"]
 
             try:
+                cp_payload = {
+                    "crossposted_video_id": clean_vid_id,
+                    "description": msg,
+                    "access_token": r_tok
+                }
+                if use_ai_label:
+                    cp_payload["is_ai_generated"] = "true"
                 cp_res = await client.post(
-                    f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
-                    data={
-                        "crossposted_video_id": clean_vid_id,
-                        "description": msg,
-                        "access_token": r_tok
-                    }
+                    f"https://graph-video.facebook.com/v27.0/{r_pid}/videos",
+                    data=cp_payload
                 )
+                if cp_res.status_code != 200 and use_ai_label and "is_ai_generated" in cp_res.text:
+                    cp_payload.pop("is_ai_generated", None)
+                    cp_res = await client.post(
+                        f"https://graph-video.facebook.com/v21.0/{r_pid}/videos",
+                        data=cp_payload
+                    )
                 cp_data = cp_res.json()
                 if cp_res.status_code == 200 and ("id" in cp_data or "post_id" in cp_data):
                     r_post_id = str(cp_data.get("post_id") or cp_data.get("id"))
+                    if use_ai_label:
+                        await facebook_service.apply_ai_generated_label(r_post_id, r_pid, r_tok, True)
                     r_post_url = f"https://www.facebook.com/reel/{r_post_id}/"
                     database.save_published_post(
                         page_id=r_pid,

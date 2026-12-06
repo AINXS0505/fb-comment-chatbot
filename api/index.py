@@ -1510,6 +1510,98 @@ async def ai_craft_caption_endpoint(payload: CaptionCraftRequest):
 
 # --- MANUAL & LOG ENDPOINTS FOR MESSENGER BROADCAST ---
 
+@app.get("/api/page-posts")
+@app.get("/page-posts")
+async def get_live_page_posts(page_id: Optional[str] = None, limit: int = 12):
+    """
+    Сонгосон Facebook хуудас дээр одоо байгаа бодит пост болон видео/reels-үүдийг
+    Graph API-аас шууд татаж, сонгоод Messenger-ээр илгээхэд бэлдэх.
+    """
+    all_pages = database.get_connected_pages()
+    if page_id and page_id != "all":
+        target_pages = [p for p in all_pages if str(p["page_id"]) == str(page_id)]
+    else:
+        target_pages = all_pages[:1] if all_pages else []
+
+    items: List[Dict[str, Any]] = []
+    seen_ids = set()
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        for p in target_pages:
+            pid = str(p["page_id"])
+            pname = p["page_name"]
+            tok = p["access_token"]
+
+            # 1. Fetch Page Videos / Reels
+            try:
+                vres = await client.get(
+                    f"https://graph.facebook.com/v21.0/{pid}/videos",
+                    params={
+                        "fields": "id,description,title,permalink_url,created_time,thumbnails",
+                        "limit": limit,
+                        "access_token": tok
+                    }
+                )
+                if vres.status_code == 200:
+                    for v in vres.json().get("data", []):
+                        vid = str(v.get("id") or "")
+                        if not vid or vid in seen_ids:
+                            continue
+                        seen_ids.add(vid)
+                        plink = v.get("permalink_url") or f"https://www.facebook.com/reel/{vid}/"
+                        if plink.startswith("/"):
+                            plink = f"https://www.facebook.com{plink}"
+                        thumbs = v.get("thumbnails", {}).get("data", [])
+                        thumb = thumbs[0].get("uri", "") if thumbs else ""
+                        items.append({
+                            "id": vid,
+                            "page_id": pid,
+                            "page_name": pname,
+                            "media_type": "video",
+                            "message": (v.get("description") or v.get("title") or "").strip(),
+                            "post_url": plink,
+                            "thumbnail": thumb,
+                            "created_time": v.get("created_time", "")
+                        })
+            except Exception as e:
+                print(f"[get_live_page_posts videos error] {pname}: {e}")
+
+            # 2. Fetch Page Feed Posts
+            try:
+                pres = await client.get(
+                    f"https://graph.facebook.com/v21.0/{pid}/posts",
+                    params={
+                        "fields": "id,message,permalink_url,created_time,full_picture",
+                        "limit": limit,
+                        "access_token": tok
+                    }
+                )
+                if pres.status_code == 200:
+                    for post in pres.json().get("data", []):
+                        post_id = str(post.get("id") or "")
+                        short_id = post_id.split("_")[-1] if "_" in post_id else post_id
+                        if not post_id or post_id in seen_ids or short_id in seen_ids:
+                            continue
+                        seen_ids.add(post_id)
+                        seen_ids.add(short_id)
+                        plink = post.get("permalink_url") or f"https://www.facebook.com/{post_id}"
+                        items.append({
+                            "id": post_id,
+                            "page_id": pid,
+                            "page_name": pname,
+                            "media_type": "post",
+                            "message": (post.get("message") or "").strip(),
+                            "post_url": plink,
+                            "thumbnail": post.get("full_picture") or "",
+                            "created_time": post.get("created_time", "")
+                        })
+            except Exception as e:
+                print(f"[get_live_page_posts posts error] {pname}: {e}")
+
+    items.sort(key=lambda x: x.get("created_time", ""), reverse=True)
+    return {"status": "ok", "count": len(items), "posts": items[:limit * 2]}
+
+
 class BroadcastPostRequest(BaseModel):
     page_ids: List[str] = ["all"]
     post_url: str
@@ -1548,6 +1640,7 @@ async def broadcast_post_endpoint(payload: BroadcastPostRequest):
         "status": "ok",
         "total_sent": sum(r.get("sent_count", 0) for r in results),
         "total_targets": sum(r.get("total_targets", 0) for r in results),
+        "total_skipped_24h": sum(r.get("skipped_window_count", 0) for r in results),
         "results": results
     }
 

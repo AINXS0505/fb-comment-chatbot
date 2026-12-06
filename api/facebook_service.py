@@ -1,6 +1,8 @@
 ﻿import hmac
 import hashlib
+import asyncio
 import urllib.parse
+from datetime import datetime, timezone, timedelta
 import httpx
 from typing import Dict, Any, Optional, List
 
@@ -314,239 +316,192 @@ def build_group_share_links(post_url: str, caption: str, groups: List[Dict[str, 
     return results
 
 
-# --- MULTI-ACCOUNT OAUTH & ANY-PAGE CONNECTION HELPERS ---
+# --- AUTO-BROADCAST NEW POST / VIDEO TO PAST MESSENGER CHAT USERS ---
 
-OAUTH_SCOPES = [
-    "pages_show_list",
-    "pages_messaging",
-    "pages_read_engagement",
-    "pages_manage_metadata",
-    "pages_read_user_content",
-    "pages_manage_posts",
-    "pages_manage_engagement",
-]
-
-
-def build_facebook_oauth_url(app_id: str, redirect_uri: str, state: str = "fb_connect") -> str:
-    """Build Facebook Login OAuth URL allowing any authorized Facebook account to connect Pages."""
-    params = {
-        "client_id": app_id,
-        "redirect_uri": redirect_uri,
-        "scope": ",".join(OAUTH_SCOPES),
-        "response_type": "code",
-        "auth_type": "rerequest",
-        "state": state,
-    }
-    return f"https://www.facebook.com/{GRAPH_API_AI_VERSION}/dialog/oauth?{urllib.parse.urlencode(params)}"
-
-
-async def exchange_code_for_user_token(
-    code: str,
-    redirect_uri: str,
-    app_id: str,
-    app_secret: str,
-) -> Dict[str, Any]:
-    """Exchange OAuth authorization code for a User Access Token."""
-    if not app_id or not app_secret:
-        return {"success": False, "error": "FB_APP_ID эсвэл FB_APP_SECRET тохируулаагүй байна."}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"{GRAPH_API_AI_URL}/oauth/access_token",
-                params={
-                    "client_id": app_id,
-                    "redirect_uri": redirect_uri,
-                    "client_secret": app_secret,
-                    "code": code,
-                },
-            )
-            data = resp.json()
-            if resp.status_code == 200 and data.get("access_token"):
-                return {"success": True, "access_token": data["access_token"], "raw": data}
-            return {"success": False, "error": data.get("error", {}).get("message", str(data))}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-async def exchange_for_long_lived_user_token(
-    short_token: str,
-    app_id: str,
-    app_secret: str,
-) -> Dict[str, Any]:
-    """Convert short-lived User Token to Long-Lived User Token (~60 days) so /me/accounts returns Never-Expiring Page Tokens."""
-    if not short_token or not app_id or not app_secret:
-        return {"success": False, "access_token": short_token, "extended": False}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"{GRAPH_API_AI_URL}/oauth/access_token",
-                params={
-                    "grant_type": "fb_exchange_token",
-                    "client_id": app_id,
-                    "client_secret": app_secret,
-                    "fb_exchange_token": short_token,
-                },
-            )
-            data = resp.json()
-            if resp.status_code == 200 and data.get("access_token"):
-                return {"success": True, "access_token": data["access_token"], "extended": True, "raw": data}
-            return {
-                "success": False,
-                "access_token": short_token,
-                "extended": False,
-                "error": data.get("error", {}).get("message", str(data)),
-            }
-    except Exception as e:
-        return {"success": False, "access_token": short_token, "extended": False, "error": str(e)}
-
-
-async def get_user_managed_pages(user_access_token: str) -> Dict[str, Any]:
-    """Fetch all Facebook Pages managed by a User Access Token (returns Page Access Tokens)."""
-    pages: List[Dict[str, Any]] = []
-    next_url: Optional[str] = f"{GRAPH_API_AI_URL}/me/accounts"
-    params: Optional[Dict[str, Any]] = {
-        "fields": "id,name,access_token,category,tasks",
-        "limit": 100,
-        "access_token": user_access_token,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            while next_url:
-                resp = await client.get(next_url, params=params)
-                params = None  # Subsequent pagination URLs already contain query params
-                data = resp.json()
-                if resp.status_code != 200 or data.get("error"):
-                    return {"success": False, "error": data.get("error", {}).get("message", str(data)), "pages": []}
-                for item in data.get("data", []):
-                    if item.get("id") and item.get("access_token"):
-                        pages.append({
-                            "page_id": str(item["id"]),
-                            "page_name": str(item.get("name") or f"Page {item['id']}"),
-                            "access_token": str(item["access_token"]),
-                            "category": item.get("category", ""),
-                        })
-                next_url = data.get("paging", {}).get("next")
-        return {"success": True, "pages": pages}
-    except Exception as e:
-        return {"success": False, "error": str(e), "pages": []}
-
-
-async def inspect_token_and_resolve_pages(
-    raw_token: str,
-    app_id: str = "",
-    app_secret: str = "",
-) -> Dict[str, Any]:
-    """
-    Smart auto-detection for ANY Facebook account's token:
-    - If raw_token is a User Access Token -> optionally extends to Long-Lived User Token, then resolves all managed Pages (Never-Expiring Page Tokens).
-    - If raw_token is already a Page Access Token -> validates via /me and returns that single Page.
-    """
-    token = (raw_token or "").strip()
-    if not token:
-        return {"success": False, "error": "Access Token хоосон байна."}
-
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            me_resp = await client.get(
-                f"{GRAPH_API_AI_URL}/me",
-                params={"fields": "id,name,category", "access_token": token},
-            )
-            me_data = me_resp.json()
-            if me_resp.status_code != 200 or me_data.get("error"):
-                return {
-                    "success": False,
-                    "error": me_data.get("error", {}).get("message", "Токен хүчингүй эсвэл хугацаа дууссан байна."),
-                }
-
-            # A Page object has 'category' on /me; a User object does not. Also test /me/accounts.
-            is_likely_page = bool(me_data.get("category"))
-            if not is_likely_page:
-                effective_user_token = token
-                extended = False
-                if app_id and app_secret:
-                    ext = await exchange_for_long_lived_user_token(token, app_id, app_secret)
-                    if ext.get("success") and ext.get("access_token"):
-                        effective_user_token = ext["access_token"]
-                        extended = True
-
-                acc_res = await get_user_managed_pages(effective_user_token)
-                if acc_res.get("success") and acc_res.get("pages"):
-                    return {
-                        "success": True,
-                        "token_type": "user",
-                        "extended_to_never_expiring": extended,
-                        "account_name": me_data.get("name", ""),
-                        "pages": acc_res["pages"],
-                    }
-
-            # Treat as Page Access Token
-            return {
-                "success": True,
-                "token_type": "page",
-                "extended_to_never_expiring": False,
-                "account_name": me_data.get("name", ""),
-                "pages": [{
-                    "page_id": str(me_data["id"]),
-                    "page_name": str(me_data.get("name") or f"Page {me_data['id']}"),
-                    "access_token": token,
-                    "category": me_data.get("category", ""),
-                }],
-            }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-async def subscribe_page_to_webhook(
+async def fetch_page_messenger_users(
     page_id: str,
-    page_access_token: str,
-    fields: str = "feed,messages",
-) -> Dict[str, Any]:
-    """Subscribe a Facebook Page to the Meta App's Webhook fields (feed, messages)."""
-    if not page_id or not page_access_token:
-        return {"success": False, "error": "Missing page_id or access_token"}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(
-                f"{GRAPH_API_AI_URL}/{page_id}/subscribed_apps",
-                data={
-                    "subscribed_fields": fields,
-                    "access_token": page_access_token,
-                },
-            )
-            data = resp.json()
-            if resp.status_code == 200 and data.get("success"):
-                return {"success": True, "subscribed_fields": fields.split(","), "response": data}
-            return {"success": False, "error": data.get("error", {}).get("message", str(data))}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    access_token: str,
+    limit: int = 50,
+    only_within_24h: bool = True
+) -> List[Dict[str, Any]]:
+    """
+    Facebook Graph API-аас тухайн хуудас руу өмнө нь мессеж бичиж байсан
+    хэрэглэгчдийн (PSID) жагсаалтыг шууд татаж авах.
+    Meta-ийн 24 цагийн бодлогын дагуу сүүлийн 24 цагт харилцсан хэрэглэгчдийг эхэнд эрэмбэлнэ.
+    """
+    if not access_token or not page_id:
+        return []
 
+    url = f"{GRAPH_API_URL}/{page_id}/conversations"
+    params = {
+        "fields": "participants,updated_time",
+        "limit": min(limit, 100),
+        "access_token": access_token
+    }
+    users: List[Dict[str, Any]] = []
+    seen = set()
+    now_utc = datetime.now(timezone.utc)
+    cutoff_24h = now_utc - timedelta(hours=24)
 
-async def check_page_health(page_id: str, page_access_token: str) -> Dict[str, Any]:
-    """Verify a Page Access Token and check its subscribed webhook apps."""
-    if not page_id or not page_access_token:
-        return {"valid": False, "error": "Missing token"}
     try:
         async with httpx.AsyncClient(timeout=12.0) as client:
-            p_resp = await client.get(
-                f"{GRAPH_API_AI_URL}/{page_id}",
-                params={"fields": "id,name", "access_token": page_access_token},
-            )
-            p_data = p_resp.json()
-            if p_resp.status_code != 200 or p_data.get("error"):
-                return {
-                    "valid": False,
-                    "error": p_data.get("error", {}).get("message", "Token invalid"),
-                }
-            s_resp = await client.get(
-                f"{GRAPH_API_AI_URL}/{page_id}/subscribed_apps",
-                params={"access_token": page_access_token},
-            )
-            s_data = s_resp.json() if s_resp.status_code == 200 else {}
-            return {
-                "valid": True,
-                "page_id": str(p_data.get("id", page_id)),
-                "page_name": p_data.get("name", ""),
-                "subscribed_apps": s_data.get("data", []),
-            }
+            resp = await client.get(url, params=params)
+            if resp.status_code != 200:
+                print(f"[Fetch Conversations Warning] Page {page_id}: {resp.status_code} - {resp.text[:200]}")
+                return []
+            data = resp.json().get("data", [])
+            for conv in data:
+                updated_str = conv.get("updated_time", "")
+                within_24h = True
+                if updated_str:
+                    try:
+                        # Meta format: 2026-12-06T18:10:00+0000
+                        norm = updated_str.replace("+0000", "+00:00")
+                        dt = datetime.fromisoformat(norm)
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        within_24h = dt >= cutoff_24h
+                    except Exception:
+                        within_24h = True
+
+                if only_within_24h and not within_24h:
+                    continue
+
+                participants = conv.get("participants", {}).get("data", [])
+                for part in participants:
+                    pid = str(part.get("id") or "")
+                    if not pid or pid == str(page_id) or pid in seen:
+                        continue
+                    seen.add(pid)
+                    users.append({
+                        "psid": pid,
+                        "name": part.get("name", "Хэрэглэгч"),
+                        "updated_time": updated_str,
+                        "within_24h": within_24h
+                    })
     except Exception as e:
-        return {"valid": False, "error": str(e)}
+        print(f"[Fetch Conversations Exception] Page {page_id}: {e}")
+
+    return users
+
+
+async def broadcast_new_post_to_messenger(
+    page_id: str,
+    page_name: str,
+    access_token: str,
+    post_url: str,
+    caption: str,
+    extra_psids: Optional[List[str]] = None,
+    max_recipients: int = 40,
+    web_link: str = "https://huree.site",
+    android_link: str = "https://fb-comment-chatbot.vercel.app/a",
+    ios_link: str = "https://apps.apple.com/app/id6832608366"
+) -> Dict[str, Any]:
+    """
+    Шинэ пост / видео нийтлэгдмэгц тухайн хуудас руу өмнө нь мессеж бичиж байсан
+    (24 цагийн цонхонд идэвхтэй) хэрэглэгчид рүү шинэ видео/постын линкийг
+    Messenger-ээр автоматаар илгээх.
+    """
+    if not access_token or not page_id:
+        return {"page_id": page_id, "page_name": page_name, "total_targets": 0, "sent_count": 0, "failed_count": 0}
+
+    # 1. Meta Conversations API-аас сүүлийн 24 цагийн хэрэглэгчдийг татах
+    live_users = await fetch_page_messenger_users(page_id, access_token, limit=max_recipients, only_within_24h=True)
+    target_psids: List[str] = []
+    seen = set()
+
+    for u in live_users:
+        psid = str(u["psid"])
+        if psid and psid != str(page_id) and psid not in seen:
+            seen.add(psid)
+            target_psids.append(psid)
+
+    # 2. Дотоод DB дээр бүртгэгдсэн мессеж бичсэн хэрэглэгчдийг нэмэх
+    if extra_psids:
+        for psid in extra_psids:
+            s_psid = str(psid or "").strip()
+            if s_psid and s_psid != str(page_id) and s_psid not in seen:
+                seen.add(s_psid)
+                target_psids.append(s_psid)
+
+    target_psids = target_psids[:max_recipients]
+    if not target_psids:
+        return {
+            "page_id": page_id,
+            "page_name": page_name,
+            "total_targets": 0,
+            "sent_count": 0,
+            "skipped_window_count": 0,
+            "failed_count": 0
+        }
+
+    # 3. Богино, ойлгомжтой шинэ видео/пост мэдэгдлийн зурвас бэлтгэх
+    first_line = ""
+    for line in (caption or "").splitlines():
+        clean = line.strip()
+        if clean:
+            first_line = clean[:140]
+            break
+    if not first_line:
+        first_line = "Шинэ кино / видео дөнгөж сая орлоо!"
+
+    broadcast_msg = (
+        f"🔥 ШИНЭ ВИДЕО ОРЛОО!\n\n"
+        f"{first_line}\n\n"
+        f"▶️ Шууд үзэх (Facebook): {post_url}\n\n"
+        f"🎬 Бүтэн эхээр нь үзэх:\n"
+        f"🌐 Вэб: {web_link}\n"
+        f"🤖 Android: {android_link}\n"
+        f"🍎 iPhone: {ios_link}\n"
+        f"🔹 1 кино — 3,900₮ | Бүх 1000+ кино — 15,900₮ (QPay)"
+    )
+
+    sem = asyncio.Semaphore(6)
+    sent_count = 0
+    skipped_window_count = 0
+    failed_count = 0
+    send_url = f"{GRAPH_API_URL}/me/messages"
+
+    async def _send_one(client: httpx.AsyncClient, psid: str):
+        nonlocal sent_count, skipped_window_count, failed_count
+        async with sem:
+            try:
+                resp = await client.post(
+                    send_url,
+                    params={"access_token": access_token},
+                    json={
+                        "messaging_type": "UPDATE",
+                        "recipient": {"id": psid},
+                        "message": {"text": broadcast_msg}
+                    }
+                )
+                data = resp.json()
+                if resp.status_code == 200 and not data.get("error"):
+                    sent_count += 1
+                else:
+                    err = data.get("error", {})
+                    err_code = err.get("code")
+                    err_sub = err.get("error_subcode")
+                    if err_code == 10 or err_sub == 2018278:
+                        skipped_window_count += 1
+                    else:
+                        failed_count += 1
+            except Exception:
+                failed_count += 1
+
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        await asyncio.gather(*[_send_one(client, psid) for psid in target_psids])
+
+    print(
+        f"[Messenger Broadcast] Page: {page_name} ({page_id}) | "
+        f"Targets: {len(target_psids)} | Sent: {sent_count} | 24hSkip: {skipped_window_count} | Failed: {failed_count}"
+    )
+
+    return {
+        "page_id": page_id,
+        "page_name": page_name,
+        "total_targets": len(target_psids),
+        "sent_count": sent_count,
+        "skipped_window_count": skipped_window_count,
+        "failed_count": failed_count
+    }

@@ -386,6 +386,14 @@
                   🤖 AI контент (AI Info / Made with AI) тэмдэглэгээг видео пост бүрд идэвхжүүлэх
                 </label>
               </div>
+
+              <!-- Auto Messenger Broadcast to Past Chat Users -->
+              <div class="flex items-center space-x-2.5 p-3 bg-emerald-50/70 rounded-xl border border-emerald-200 mt-2">
+                <input type="checkbox" id="pub-auto-broadcast" checked class="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 border-emerald-300">
+                <label for="pub-auto-broadcast" class="text-xs text-emerald-900 font-semibold cursor-pointer">
+                  📩 Өмнө нь мессеж бичиж байсан хүмүүс рүү шинэ пост/видеогоо Messenger-ээр автоматаар илгээх
+                </label>
+              </div>
             </div>
 
             <!-- Submit Button -->
@@ -638,24 +646,19 @@
       
       <!-- Connected Facebook Pages Banner -->
       <div class="bg-gradient-to-r from-blue-900 to-indigo-900 rounded-2xl p-6 text-white shadow-md">
-        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex items-center justify-between mb-4">
           <div class="flex items-center space-x-3">
             <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-xl">
               <i class="fa-brands fa-facebook"></i>
             </div>
             <div>
               <h2 class="text-base font-bold">Холбогдсон Facebook Хуудсууд (<span id="banner-page-count">6</span>)</h2>
-              <p class="text-xs text-blue-200">Ямар ч Facebook хаягийн хуудсыг OAuth эсвэл токеноор шууд холбох боломжтой</p>
+              <p class="text-xs text-blue-200">Webhook & Auto-reply идэвхжсэн</p>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button onclick="openConnectPageModal()" class="text-xs bg-white text-indigo-900 hover:bg-blue-50 px-3.5 py-2 rounded-xl font-bold shadow-sm transition flex items-center gap-1.5">
-              <i class="fa-solid fa-plus"></i> Хуудас холбох
-            </button>
-            <span class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-3 py-1.5 rounded-full font-medium flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Meta Live
-            </span>
-          </div>
+          <span class="text-xs bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-3 py-1 rounded-full font-medium flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Meta Live
+          </span>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="connected-pages-container">
           <!-- Rendered via JS -->
@@ -890,44 +893,15 @@
             <textarea id="set-system-prompt" rows="4" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed"></textarea>
           </div>
 
-          <!-- Meta App OAuth Settings -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Meta App ID (OAuth)</label>
-              <input type="text" id="set-fb-app-id" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="1131134446203045">
+          <!-- Webhook URLs help box -->
+          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
+            <span class="text-xs font-semibold text-slate-700 block">Таны Meta Webhook Callback URL:</span>
+            <div class="flex items-center gap-2">
+              <code id="webhook-url-display" class="bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-indigo-600 font-mono flex-1 truncate"></code>
+              <button type="button" onclick="copyWebhookUrl()" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 rounded-lg text-xs font-medium text-slate-700 transition">Хуулах</button>
             </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Meta App Secret <span id="fb-secret-badge" class="text-[11px] font-normal text-slate-400"></span></label>
-              <div class="relative">
-                <input type="password" id="set-fb-app-secret" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="Шинэчлэх бол оруулна уу (Vercel дээр FB_APP_SECRET)">
-                <button type="button" onclick="togglePasswordVisibility('set-fb-app-secret')" class="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">
-                  <i class="fa-regular fa-eye"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Webhook & OAuth URLs help box -->
-          <div class="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2.5">
-            <div>
-              <span class="text-xs font-semibold text-slate-700 block mb-1">Таны Meta Webhook Callback URL:</span>
-              <div class="flex items-center gap-2">
-                <code id="webhook-url-display" class="bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-indigo-600 font-mono flex-1 truncate"></code>
-                <button type="button" onclick="copyWebhookUrl()" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 rounded-lg text-xs font-medium text-slate-700 transition">Хуулах</button>
-              </div>
-            </div>
-            <div>
-              <span class="text-xs font-semibold text-slate-700 block mb-1">Valid OAuth Redirect URI (Ямар ч хаягийн Page холбоход):</span>
-              <div class="flex items-center gap-2">
-                <code id="oauth-callback-display" class="bg-white px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-blue-600 font-mono flex-1 truncate"></code>
-                <button type="button" onclick="copyTextById('oauth-callback-display')" class="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 rounded-lg text-xs font-medium text-slate-700 transition">Хуулах</button>
-              </div>
-            </div>
-            <div class="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
-              <span>Verify Token: <code class="font-bold text-slate-800">fb_chatbot_secret_verify_token</code></span>
-              <button type="button" onclick="openConnectPageModal()" class="text-xs font-bold text-indigo-600 hover:text-indigo-800 underline">
-                + Шинэ Facebook хуудас холбох
-              </button>
+            <div class="text-xs text-slate-500">
+              Verify Token: <code class="font-bold text-slate-800">fb_chatbot_secret_verify_token</code>
             </div>
           </div>
 
@@ -1026,39 +1000,18 @@
         if (document.getElementById('banner-page-count')) document.getElementById('banner-page-count').innerText = pages.length;
 
         const container = document.getElementById('connected-pages-container');
-        container.innerHTML = pages.map(p => {
-          const safeName = String(p.page_name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-          const safeId = String(p.page_id || '').replace(/[^0-9A-Za-z_-]/g, '');
-          const srcLabel = p.source === 'oauth' ? 'OAuth' : (p.source && p.source.startsWith('token') ? 'Токен' : (p.source === 'env' ? 'Env' : 'Үндсэн'));
-          return `
-          <div class="bg-white/10 backdrop-blur-sm p-4 rounded-xl border border-white/10 flex flex-col gap-2.5">
-            <div class="flex items-center space-x-3">
-              <div class="w-10 h-10 rounded-lg bg-white/20 flex items-center justify-center text-lg font-bold shrink-0">
-                ${safeName.substring(0, 1)}
-              </div>
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-1.5">
-                  <h4 class="font-bold text-sm truncate" title="${safeName}">${safeName}</h4>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-white/15 text-blue-100 shrink-0">${srcLabel}</span>
-                </div>
-                <p class="text-xs text-blue-200 font-mono truncate">ID: ${safeId}</p>
-              </div>
-              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0" title="Идэвхтэй"></span>
+        container.innerHTML = pages.map(p => `
+          <div class="bg-white/10 backdrop-blur-sm p-4 rounded-xl border border-white/10 flex items-center space-x-3">
+            <div class="w-10 h-10 rounded-lg bg-white/20 flex items-center justify-center text-lg font-bold">
+              ${p.page_name.substring(0, 1)}
             </div>
-            <div class="flex items-center justify-end gap-1.5 pt-2 border-t border-white/10">
-              <button type="button" onclick="checkPageHealth('${safeId}', this)" class="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] text-blue-100 transition" title="Токен ба Webhook шалгах">
-                <i class="fa-solid fa-heart-pulse mr-1"></i>Шалгах
-              </button>
-              <button type="button" onclick="subscribePageWebhook('${safeId}', this)" class="px-2 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/40 text-[11px] text-emerald-100 transition" title="Webhook (feed, messages) дахин холбох">
-                <i class="fa-solid fa-plug mr-1"></i>Webhook
-              </button>
-              <button type="button" onclick="disconnectPage('${safeId}', '${safeName.replace(/'/g, "\\'")}')" class="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/45 text-[11px] text-rose-100 transition" title="Хуудас салгах">
-                <i class="fa-solid fa-trash"></i>
-              </button>
+            <div class="flex-1 truncate">
+              <h4 class="font-bold text-sm truncate" title="${p.page_name}">${p.page_name}</h4>
+              <p class="text-xs text-blue-200 font-mono">ID: ${p.page_id}</p>
             </div>
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400" title="Active"></span>
           </div>
-        `;
-        }).join('');
+        `).join('');
       } catch (e) {
         console.error(e);
       }
@@ -1186,16 +1139,9 @@
         const s = await res.json();
         document.getElementById('set-gemini-key').value = s.gemini_api_key || '';
         document.getElementById('set-system-prompt').value = s.system_prompt || '';
-        if (document.getElementById('set-fb-app-id')) document.getElementById('set-fb-app-id').value = s.fb_app_id || '1131134446203045';
-        if (document.getElementById('fb-secret-badge')) {
-          document.getElementById('fb-secret-badge').innerText = s.has_fb_app_secret ? '(Тохируулсан ✓)' : '(Тохируулаагүй)';
-        }
 
         const currentOrigin = window.location.origin;
         document.getElementById('webhook-url-display').innerText = `${currentOrigin}/api/webhook`;
-        if (document.getElementById('oauth-callback-display')) {
-          document.getElementById('oauth-callback-display').innerText = `${currentOrigin}/api/auth/facebook/callback`;
-        }
       } catch (e) {
         console.error(e);
       }
@@ -1207,193 +1153,12 @@
         gemini_api_key: document.getElementById('set-gemini-key').value,
         system_prompt: document.getElementById('set-system-prompt').value
       };
-      const appIdEl = document.getElementById('set-fb-app-id');
-      const appSecEl = document.getElementById('set-fb-app-secret');
-      if (appIdEl && appIdEl.value.trim()) payload.fb_app_id = appIdEl.value.trim();
-      if (appSecEl && appSecEl.value.trim()) payload.fb_app_secret = appSecEl.value.trim();
       await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      if (appSecEl) appSecEl.value = '';
       showToast('Тохиргоо амжилттай хадгалагдлаа');
-      loadSettings();
-    }
-
-    function copyTextById(elId) {
-      const el = document.getElementById(elId);
-      if (!el) return;
-      const text = el.value !== undefined ? el.value : el.innerText;
-      navigator.clipboard.writeText(text).then(() => showToast('Хуулж авлаа'));
-    }
-
-    // --- CONNECT ANY FACEBOOK PAGE MODAL & ACTIONS ---
-    function openConnectPageModal(defaultTab = 'oauth') {
-      const modal = document.getElementById('modal-connect-page');
-      if (!modal) return;
-      modal.classList.remove('hidden');
-      switchConnectTab(defaultTab);
-      loadOAuthStatus();
-    }
-
-    function closeConnectPageModal() {
-      const modal = document.getElementById('modal-connect-page');
-      if (modal) modal.classList.add('hidden');
-    }
-
-    function switchConnectTab(tab) {
-      const oauthPanel = document.getElementById('connect-panel-oauth');
-      const tokenPanel = document.getElementById('connect-panel-token');
-      const btnOauth = document.getElementById('btn-connect-tab-oauth');
-      const btnToken = document.getElementById('btn-connect-tab-token');
-      if (tab === 'token') {
-        oauthPanel.classList.add('hidden');
-        tokenPanel.classList.remove('hidden');
-        btnToken.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition';
-        btnOauth.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-bold text-slate-500 hover:text-slate-700 transition';
-      } else {
-        tokenPanel.classList.add('hidden');
-        oauthPanel.classList.remove('hidden');
-        btnOauth.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition';
-        btnToken.className = 'flex-1 py-2 px-3 rounded-lg text-xs font-bold text-slate-500 hover:text-slate-700 transition';
-      }
-    }
-
-    async function loadOAuthStatus() {
-      try {
-        const res = await fetch('/api/auth/facebook/status');
-        const st = await res.json();
-        const badge = document.getElementById('oauth-status-box');
-        if (badge) {
-          if (st.oauth_ready) {
-            badge.className = 'p-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs space-y-1';
-            badge.innerHTML = `<div class="font-bold"><i class="fa-solid fa-circle-check mr-1"></i> OAuth бэлэн (App ID: ${st.app_id})</div><div>${st.persistence?.note || ''}</div>`;
-          } else {
-            badge.className = 'p-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs space-y-1';
-            badge.innerHTML = `<div class="font-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i> OAuth идэвхжүүлэхийн тулд Meta App Secret хэрэгтэй</div><div>Vercel Environment Variables дээр <code>FB_APP_SECRET</code> нэмэх эсвэл «Токеноор нэмэх» табыг ашиглаарай.</div>`;
-          }
-        }
-      } catch (e) {
-        console.error(e);
-      }
-    }
-
-    async function submitConnectPageByToken(e) {
-      e.preventDefault();
-      const token = document.getElementById('connect-access-token').value.trim();
-      const pageId = document.getElementById('connect-page-id').value.trim();
-      const pageName = document.getElementById('connect-page-name').value.trim();
-      const subWebhook = document.getElementById('connect-auto-webhook').checked;
-      const btn = document.getElementById('btn-submit-connect-token');
-      const resultBox = document.getElementById('connect-token-result');
-
-      if (!token) return;
-      btn.disabled = true;
-      btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Шалгаж холбож байна...';
-      resultBox.classList.add('hidden');
-
-      try {
-        const res = await fetch('/api/pages/connect', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            access_token: token,
-            page_id: pageId || null,
-            page_name: pageName || null,
-            subscribe_webhook: subWebhook
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.detail || 'Холбоход алдаа гарлаа');
-        }
-
-        const listHtml = (data.pages || []).map(p => `
-          <div class="flex items-center justify-between text-xs py-1 border-b border-emerald-200/60 last:border-0">
-            <span class="font-bold text-slate-800">${p.page_name} <span class="font-mono text-slate-500">(${p.page_id})</span></span>
-            <span class="${p.webhook_subscribed ? 'text-emerald-700' : 'text-amber-700'} font-semibold">
-              ${p.webhook_subscribed ? 'Webhook ✓' : 'Webhook: ' + (p.webhook_error || 'алгассан')}
-            </span>
-          </div>
-        `).join('');
-
-        let persistHtml = '';
-        if (data.persistence && !data.persistence.permanent && data.extra_pages_json && data.extra_pages_json !== '[]') {
-          persistHtml = `
-            <div class="mt-2 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 space-y-1.5">
-              <div class="font-bold"><i class="fa-solid fa-database mr-1"></i> Vercel дээр бүрмөсөн хадгалах:</div>
-              <div>Одоогоор KV/Redis холбоогүй тул дахин deploy хийхэд хадгалж үлдэхийн тулд Vercel Env-д <code>EXTRA_PAGES_JSON</code> нэрээр доорхийг хуулж тавиарай (эсвэл Upstash Redis холбоно уу):</div>
-              <div class="flex gap-1.5">
-                <input type="text" readonly id="extra-pages-json-copy" value='${data.extra_pages_json.replace(/'/g, "&#39;")}' class="flex-1 bg-white border border-amber-300 rounded px-2 py-1 font-mono text-[10px]">
-                <button type="button" onclick="copyTextById('extra-pages-json-copy')" class="px-2 py-1 bg-amber-600 text-white rounded font-bold">Хуулах</button>
-              </div>
-            </div>`;
-        }
-
-        resultBox.className = 'p-3.5 rounded-xl border border-emerald-200 bg-emerald-50 space-y-2';
-        resultBox.innerHTML = `
-          <div class="text-xs font-bold text-emerald-800"><i class="fa-solid fa-circle-check mr-1"></i> ${data.connected_count} хуудас амжилттай холбогдлоо!</div>
-          <div>${listHtml}</div>
-          ${persistHtml}
-        `;
-        resultBox.classList.remove('hidden');
-        document.getElementById('connect-access-token').value = '';
-        showToast(`${data.connected_count} Facebook хуудас холбогдлоо!`);
-        await refreshData();
-      } catch (err) {
-        resultBox.className = 'p-3.5 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800 font-medium';
-        resultBox.innerHTML = `<i class="fa-solid fa-circle-xmark mr-1"></i> ${err.message}`;
-        resultBox.classList.remove('hidden');
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-plug-circle-check mr-1.5"></i> Шалгаад холбох';
-      }
-    }
-
-    async function subscribePageWebhook(pageId, btnEl) {
-      const orig = btnEl ? btnEl.innerHTML : '';
-      if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; }
-      try {
-        const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/subscribe`, { method: 'POST' });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Webhook алдаа');
-        showToast(`Page ${pageId} Webhook (feed, messages) амжилттай холбогдлоо!`);
-      } catch (e) {
-        alert('Webhook холбох алдаа: ' + e.message);
-      } finally {
-        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = orig; }
-      }
-    }
-
-    async function checkPageHealth(pageId, btnEl) {
-      const orig = btnEl ? btnEl.innerHTML : '';
-      if (btnEl) { btnEl.disabled = true; btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; }
-      try {
-        const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/health`);
-        const data = await res.json();
-        if (data.valid) {
-          const apps = (data.subscribed_apps || []).map(a => `${a.name} (${(a.subscribed_fields || []).join(', ')})`).join('; ') || 'Webhook бүртгэгдээгүй';
-          alert(`✅ Токен хүчинтэй!\nХуудас: ${data.page_name} (${data.page_id})\nWebhook: ${apps}`);
-        } else {
-          alert(`❌ Токен алдаатай байна:\n${data.error || 'Тодорхойгүй алдаа'}`);
-        }
-      } catch (e) {
-        alert('Шалгах алдаа: ' + e.message);
-      } finally {
-        if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = orig; }
-      }
-    }
-
-    async function disconnectPage(pageId, pageName) {
-      if (!confirm(`"${pageName}" (${pageId}) хуудсыг chatbot-оос салгах уу?`)) return;
-      try {
-        await fetch(`/api/pages/${encodeURIComponent(pageId)}`, { method: 'DELETE' });
-        showToast(`${pageName} салгагдлаа`);
-        await refreshData();
-      } catch (e) {
-        alert('Алдаа: ' + e.message);
-      }
     }
 
     function runSimQuick(text) {
@@ -2129,6 +1894,7 @@
                   progressStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-indigo-600"></i> [${i+1}/${selectedPageIds.length}] ${pName} дээр нийтэлж байна...`;
 
                   const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
+                  const autoBroadcast = document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true;
                   const finishRes = await fetch('/api/video-upload/finish-and-replicate', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -2140,7 +1906,8 @@
                       message: caption,
                       boost_preset: boostPreset,
                       auto_create_rule: autoRule,
-                      is_ai_generated: isAiContent
+                      is_ai_generated: isAiContent,
+                      auto_broadcast_messenger: autoBroadcast
                     })
                   });
 
@@ -2243,6 +2010,7 @@
       const boostPreset = document.querySelector('input[name="boost_preset"]:checked').value;
       const autoRule = document.getElementById('pub-auto-rule').checked;
       const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
+      const autoBroadcast = document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true;
 
       btn.disabled = true;
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> ${selectedPageIds.length} хуудсанд зэрэг нийтэлж байна...`;
@@ -2258,7 +2026,8 @@
             media_url: finalMediaUrl || null,
             boost_preset: boostPreset,
             auto_create_rule: autoRule,
-            is_ai_generated: isAiContent
+            is_ai_generated: isAiContent,
+            auto_broadcast_messenger: autoBroadcast
           })
         });
 
@@ -2266,7 +2035,8 @@
         progressContainer.classList.add('hidden');
         displayPublishResults(data, caption);
 
-        showToast(`${data.published_count} хуудсанд зэрэг нийтлэгдлээ!`);
+        const bcInfo = data.messenger_sent_total ? ` | 📩 Messenger: ${data.messenger_sent_total} хүн` : '';
+        showToast(`${data.published_count} хуудсанд зэрэг нийтлэгдлээ!${bcInfo}`);
         loadPublishedPosts();
         loadRules();
         loadStats();
@@ -2376,7 +2146,8 @@
             message: caption,
             boost_preset: 'standard',
             auto_create_rule: true,
-            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true,
+            auto_broadcast_messenger: document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true
           })
         });
         const data = await res.json();
@@ -2606,6 +2377,7 @@
           }, pageId);
 
           const isAiContent = document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true;
+          const autoBroadcast = document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true;
           const finishRes = await fetch('/api/video-upload/finish-and-replicate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2617,7 +2389,8 @@
               message: caption,
               boost_preset: 'standard',
               auto_create_rule: true,
-              is_ai_generated: isAiContent
+              is_ai_generated: isAiContent,
+              auto_broadcast_messenger: autoBroadcast
             })
           });
 
@@ -2660,7 +2433,8 @@
             message: caption,
             boost_preset: 'standard',
             auto_create_rule: true,
-            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true,
+            auto_broadcast_messenger: document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true
           })
         });
         const data = await res.json();
@@ -2874,7 +2648,8 @@
             video_id: _currentCrosspostVidId,
             target_page_ids: selectedPids,
             message: document.getElementById('crosspost-preview-caption').value,
-            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true
+            is_ai_generated: document.getElementById('pub-ai-content') ? document.getElementById('pub-ai-content').checked : true,
+            auto_broadcast_messenger: document.getElementById('pub-auto-broadcast') ? document.getElementById('pub-auto-broadcast').checked : true
           })
         });
         const data = await res.json();
@@ -2968,18 +2743,6 @@
 
     // Drag and Drop listeners
     window.addEventListener('DOMContentLoaded', () => {
-      // Handle Facebook OAuth callback redirect notifications
-      const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('fb_oauth_status') === 'success') {
-        const cnt = urlParams.get('connected') || '1';
-        const names = urlParams.get('pages') || '';
-        showToast(`Facebook OAuth: ${cnt} хуудас амжилттай холбогдлоо! ${names}`);
-        window.history.replaceState({}, document.title, window.location.pathname);
-      } else if (urlParams.get('fb_oauth_error')) {
-        alert('Facebook холболтын алдаа: ' + urlParams.get('fb_oauth_error'));
-        window.history.replaceState({}, document.title, window.location.pathname);
-      }
-
       refreshData();
 
       const dropZone = document.getElementById('drop-zone');
@@ -3041,79 +2804,6 @@
           <i class="fa-solid fa-bolt"></i> <span>Шууд түгээх (0.5с)</span>
         </button>
       </div>
-    </div>
-  </div>
-
-  <!-- Modal: Connect Any Facebook Page (Multi-Account OAuth + Token) -->
-  <div id="modal-connect-page" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
-    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-      <div class="flex items-center justify-between border-b pb-3">
-        <h3 class="font-bold text-base text-slate-900 flex items-center gap-2">
-          <i class="fa-brands fa-facebook text-blue-600 text-lg"></i> Шинэ Facebook хуудас холбох
-        </h3>
-        <button onclick="closeConnectPageModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
-      </div>
-
-      <!-- Mode Switch Tabs -->
-      <div class="flex bg-slate-100 p-1 rounded-xl gap-1">
-        <button type="button" id="btn-connect-tab-oauth" onclick="switchConnectTab('oauth')" class="flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-white text-indigo-700 shadow-sm transition">
-          <i class="fa-brands fa-facebook mr-1"></i> Facebook-ээр 1 дарж холбох
-        </button>
-        <button type="button" id="btn-connect-tab-token" onclick="switchConnectTab('token')" class="flex-1 py-2 px-3 rounded-lg text-xs font-bold text-slate-500 hover:text-slate-700 transition">
-          <i class="fa-solid fa-key mr-1"></i> Токеноор шууд нэмэх
-        </button>
-      </div>
-
-      <!-- Panel 1: Facebook OAuth -->
-      <div id="connect-panel-oauth" class="space-y-4">
-        <div id="oauth-status-box" class="p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600">
-          OAuth төлөв шалгаж байна...
-        </div>
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Өөр Facebook хаяг дээрх хуудсыг холбохдоо доорх товч дээр дарж тухайн Facebook хаягаараа нэвтэрч хуудсаа сонгоно уу. Систем автоматаар <b>хугацаагүй (Never-Expiring) токен</b> үүсгээд <b>Webhook (feed, messages)</b>-ийг идэвхжүүлнэ.
-        </p>
-        <a href="/api/auth/facebook/login" class="w-full py-3 px-4 bg-[#1877F2] hover:bg-blue-700 text-white font-bold rounded-xl text-sm shadow-md transition flex items-center justify-center gap-2">
-          <i class="fa-brands fa-facebook text-lg"></i>
-          <span>Facebook-ээр нэвтэрч хуудас холбох</span>
-        </a>
-        <p class="text-[11px] text-slate-400">
-          * Санамж: Meta App Review батлагдаагүй үед тухайн Facebook хаяг <b>Drama AI Bot</b> аппын <b>App Roles → Tester / Developer</b> жагсаалтад орсон байх шаардлагатай. Эсвэл «Токеноор шууд нэмэх» табыг ашиглаарай.
-        </p>
-      </div>
-
-      <!-- Panel 2: Direct Token Connect (Any Account / Any App) -->
-      <form id="connect-panel-token" onsubmit="submitConnectPageByToken(event)" class="hidden space-y-3.5">
-        <p class="text-xs text-slate-600 leading-relaxed">
-          Ямар ч Facebook хаяг эсвэл Meta аппаас авсан <b>Page Access Token</b> эсвэл <b>User Access Token</b>-оо оруулна уу. Систем хуудасны нэр, ID-г өөрөө татаж, Webhook-ийг автоматаар холбоно.
-        </p>
-        <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Access Token (Page эсвэл User Token) *</label>
-          <textarea id="connect-access-token" rows="3" required placeholder="EAA..." class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Page ID (заавал биш)</label>
-            <input type="text" id="connect-page-id" placeholder="жнь: 1440500555822304" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500">
-          </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Хуудасны нэр (заавал биш)</label>
-            <input type="text" id="connect-page-name" placeholder="Хоосон бол автоматаар татна" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
-          </div>
-        </div>
-        <label class="flex items-center gap-2 text-xs text-slate-700 font-medium cursor-pointer">
-          <input type="checkbox" id="connect-auto-webhook" checked class="rounded text-indigo-600 w-4 h-4">
-          <span>Webhook (<code>feed</code>, <code>messages</code>) автоматаар холбох</span>
-        </label>
-
-        <div id="connect-token-result" class="hidden"></div>
-
-        <div class="flex items-center justify-end gap-2 pt-2 border-t">
-          <button type="button" onclick="closeConnectPageModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition">Хаах</button>
-          <button type="submit" id="btn-submit-connect-token" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow-md transition flex items-center gap-1.5">
-            <i class="fa-solid fa-plug-circle-check"></i> Шалгаад холбох
-          </button>
-        </div>
-      </form>
     </div>
   </div>
 </body>

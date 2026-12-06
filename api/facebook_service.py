@@ -60,6 +60,8 @@ async def send_private_messenger_reply(comment_id: str, message: str, access_tok
     """
     Хэрэглэгчийн Messenger чат руу Private Reply илгээх
     POST /me/messages
+    Quick Reply товч хавсаргаснаар хэрэглэгч 1 дараад 24 цагийн чат цонхыг нээж,
+    дараагийн шинэ видео/пост мэдэгдлийг авах боломжтой болно.
     """
     if not access_token:
         print(f"[Error] Access token байхгүй байна.")
@@ -69,13 +71,35 @@ async def send_private_messenger_reply(comment_id: str, message: str, access_tok
     params = {"access_token": access_token}
     payload = {
         "recipient": {"comment_id": comment_id},
-        "message": {"text": message}
+        "message": {
+            "text": message,
+            "quick_replies": [
+                {
+                    "content_type": "text",
+                    "title": "🔔 Шинэ кино мэдэгдэл авах",
+                    "payload": "OPTIN_NEW_MOVIES"
+                },
+                {
+                    "content_type": "text",
+                    "title": "📱 Апп татах заавар",
+                    "payload": "APP_INSTALL_HELP"
+                }
+            ]
+        }
     }
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(url, params=params, json=payload)
             res_data = resp.json()
+            # If Meta rejects quick_replies on a specific comment private reply, fallback to plain text
+            if resp.status_code != 200 and "quick_replies" in str(res_data).lower():
+                fallback_payload = {
+                    "recipient": {"comment_id": comment_id},
+                    "message": {"text": message}
+                }
+                resp = await client.post(url, params=params, json=fallback_payload)
+                res_data = resp.json()
             print(f"[Private Reply] Status: {resp.status_code}, CommentID: {comment_id}, Response: {res_data}")
             return res_data
     except Exception as e:
@@ -392,7 +416,7 @@ async def broadcast_new_post_to_messenger(
     post_url: str,
     caption: str,
     extra_psids: Optional[List[str]] = None,
-    max_recipients: int = 40,
+    max_recipients: int = 100,
     web_link: str = "https://huree.site",
     android_link: str = "https://fb-comment-chatbot.vercel.app/a",
     ios_link: str = "https://apps.apple.com/app/id6832608366"
@@ -456,14 +480,15 @@ async def broadcast_new_post_to_messenger(
         f"🔹 1 кино — 3,900₮ | Бүх 1000+ кино — 15,900₮ (QPay)"
     )
 
-    sem = asyncio.Semaphore(6)
+    sem = asyncio.Semaphore(8)
     sent_count = 0
     skipped_window_count = 0
     failed_count = 0
+    sample_error = ""
     send_url = f"{GRAPH_API_URL}/me/messages"
 
     async def _send_one(client: httpx.AsyncClient, psid: str):
-        nonlocal sent_count, skipped_window_count, failed_count
+        nonlocal sent_count, skipped_window_count, failed_count, sample_error
         async with sem:
             try:
                 resp = await client.post(
@@ -482,11 +507,16 @@ async def broadcast_new_post_to_messenger(
                     err = data.get("error", {})
                     err_code = err.get("code")
                     err_sub = err.get("error_subcode")
-                    if err_code == 10 or err_sub == 2018278:
+                    err_msg = err.get("message", "")
+                    if not sample_error and err_msg:
+                        sample_error = f"[{err_code}/{err_sub}] {err_msg}"
+                    if err_code == 10 or err_sub in (2018278, 2018108):
                         skipped_window_count += 1
                     else:
                         failed_count += 1
-            except Exception:
+            except Exception as e:
+                if not sample_error:
+                    sample_error = str(e)
                 failed_count += 1
 
     async with httpx.AsyncClient(timeout=8.0) as client:
@@ -503,5 +533,6 @@ async def broadcast_new_post_to_messenger(
         "total_targets": len(target_psids),
         "sent_count": sent_count,
         "skipped_window_count": skipped_window_count,
-        "failed_count": failed_count
+        "failed_count": failed_count,
+        "sample_error": sample_error
     }

@@ -673,7 +673,7 @@ async def _auto_broadcast_for_page(
     шинэ пост/видеог Messenger-ээр автоматаар илгээж бүртгэх.
     """
     try:
-        db_subs = database.get_messenger_subscribers(page_id=page_id, limit=50)
+        db_subs = database.get_messenger_subscribers(page_id=page_id, limit=100)
         extra_psids = [s["psid"] for s in db_subs if s.get("psid")]
         res = await facebook_service.broadcast_new_post_to_messenger(
             page_id=page_id,
@@ -682,7 +682,7 @@ async def _auto_broadcast_for_page(
             post_url=post_url,
             caption=caption,
             extra_psids=extra_psids,
-            max_recipients=40,
+            max_recipients=100,
             web_link=settings.get("web_short_url", database.WEB_SHORT_URL),
             android_link=settings.get("android_short_url", database.ANDROID_SHORT_URL),
             ios_link=settings.get("ios_short_url", database.IOS_SHORT_URL)

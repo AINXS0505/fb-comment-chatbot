@@ -312,3 +312,241 @@ def build_group_share_links(post_url: str, caption: str, groups: List[Dict[str, 
             "category": g.get("category", "Кино / Драма")
         })
     return results
+
+
+# --- MULTI-ACCOUNT OAUTH & ANY-PAGE CONNECTION HELPERS ---
+
+OAUTH_SCOPES = [
+    "pages_show_list",
+    "pages_messaging",
+    "pages_read_engagement",
+    "pages_manage_metadata",
+    "pages_read_user_content",
+    "pages_manage_posts",
+    "pages_manage_engagement",
+]
+
+
+def build_facebook_oauth_url(app_id: str, redirect_uri: str, state: str = "fb_connect") -> str:
+    """Build Facebook Login OAuth URL allowing any authorized Facebook account to connect Pages."""
+    params = {
+        "client_id": app_id,
+        "redirect_uri": redirect_uri,
+        "scope": ",".join(OAUTH_SCOPES),
+        "response_type": "code",
+        "auth_type": "rerequest",
+        "state": state,
+    }
+    return f"https://www.facebook.com/{GRAPH_API_AI_VERSION}/dialog/oauth?{urllib.parse.urlencode(params)}"
+
+
+async def exchange_code_for_user_token(
+    code: str,
+    redirect_uri: str,
+    app_id: str,
+    app_secret: str,
+) -> Dict[str, Any]:
+    """Exchange OAuth authorization code for a User Access Token."""
+    if not app_id or not app_secret:
+        return {"success": False, "error": "FB_APP_ID эсвэл FB_APP_SECRET тохируулаагүй байна."}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{GRAPH_API_AI_URL}/oauth/access_token",
+                params={
+                    "client_id": app_id,
+                    "redirect_uri": redirect_uri,
+                    "client_secret": app_secret,
+                    "code": code,
+                },
+            )
+            data = resp.json()
+            if resp.status_code == 200 and data.get("access_token"):
+                return {"success": True, "access_token": data["access_token"], "raw": data}
+            return {"success": False, "error": data.get("error", {}).get("message", str(data))}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+async def exchange_for_long_lived_user_token(
+    short_token: str,
+    app_id: str,
+    app_secret: str,
+) -> Dict[str, Any]:
+    """Convert short-lived User Token to Long-Lived User Token (~60 days) so /me/accounts returns Never-Expiring Page Tokens."""
+    if not short_token or not app_id or not app_secret:
+        return {"success": False, "access_token": short_token, "extended": False}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{GRAPH_API_AI_URL}/oauth/access_token",
+                params={
+                    "grant_type": "fb_exchange_token",
+                    "client_id": app_id,
+                    "client_secret": app_secret,
+                    "fb_exchange_token": short_token,
+                },
+            )
+            data = resp.json()
+            if resp.status_code == 200 and data.get("access_token"):
+                return {"success": True, "access_token": data["access_token"], "extended": True, "raw": data}
+            return {
+                "success": False,
+                "access_token": short_token,
+                "extended": False,
+                "error": data.get("error", {}).get("message", str(data)),
+            }
+    except Exception as e:
+        return {"success": False, "access_token": short_token, "extended": False, "error": str(e)}
+
+
+async def get_user_managed_pages(user_access_token: str) -> Dict[str, Any]:
+    """Fetch all Facebook Pages managed by a User Access Token (returns Page Access Tokens)."""
+    pages: List[Dict[str, Any]] = []
+    next_url: Optional[str] = f"{GRAPH_API_AI_URL}/me/accounts"
+    params: Optional[Dict[str, Any]] = {
+        "fields": "id,name,access_token,category,tasks",
+        "limit": 100,
+        "access_token": user_access_token,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            while next_url:
+                resp = await client.get(next_url, params=params)
+                params = None  # Subsequent pagination URLs already contain query params
+                data = resp.json()
+                if resp.status_code != 200 or data.get("error"):
+                    return {"success": False, "error": data.get("error", {}).get("message", str(data)), "pages": []}
+                for item in data.get("data", []):
+                    if item.get("id") and item.get("access_token"):
+                        pages.append({
+                            "page_id": str(item["id"]),
+                            "page_name": str(item.get("name") or f"Page {item['id']}"),
+                            "access_token": str(item["access_token"]),
+                            "category": item.get("category", ""),
+                        })
+                next_url = data.get("paging", {}).get("next")
+        return {"success": True, "pages": pages}
+    except Exception as e:
+        return {"success": False, "error": str(e), "pages": []}
+
+
+async def inspect_token_and_resolve_pages(
+    raw_token: str,
+    app_id: str = "",
+    app_secret: str = "",
+) -> Dict[str, Any]:
+    """
+    Smart auto-detection for ANY Facebook account's token:
+    - If raw_token is a User Access Token -> optionally extends to Long-Lived User Token, then resolves all managed Pages (Never-Expiring Page Tokens).
+    - If raw_token is already a Page Access Token -> validates via /me and returns that single Page.
+    """
+    token = (raw_token or "").strip()
+    if not token:
+        return {"success": False, "error": "Access Token хоосон байна."}
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            me_resp = await client.get(
+                f"{GRAPH_API_AI_URL}/me",
+                params={"fields": "id,name,category", "access_token": token},
+            )
+            me_data = me_resp.json()
+            if me_resp.status_code != 200 or me_data.get("error"):
+                return {
+                    "success": False,
+                    "error": me_data.get("error", {}).get("message", "Токен хүчингүй эсвэл хугацаа дууссан байна."),
+                }
+
+            # A Page object has 'category' on /me; a User object does not. Also test /me/accounts.
+            is_likely_page = bool(me_data.get("category"))
+            if not is_likely_page:
+                effective_user_token = token
+                extended = False
+                if app_id and app_secret:
+                    ext = await exchange_for_long_lived_user_token(token, app_id, app_secret)
+                    if ext.get("success") and ext.get("access_token"):
+                        effective_user_token = ext["access_token"]
+                        extended = True
+
+                acc_res = await get_user_managed_pages(effective_user_token)
+                if acc_res.get("success") and acc_res.get("pages"):
+                    return {
+                        "success": True,
+                        "token_type": "user",
+                        "extended_to_never_expiring": extended,
+                        "account_name": me_data.get("name", ""),
+                        "pages": acc_res["pages"],
+                    }
+
+            # Treat as Page Access Token
+            return {
+                "success": True,
+                "token_type": "page",
+                "extended_to_never_expiring": False,
+                "account_name": me_data.get("name", ""),
+                "pages": [{
+                    "page_id": str(me_data["id"]),
+                    "page_name": str(me_data.get("name") or f"Page {me_data['id']}"),
+                    "access_token": token,
+                    "category": me_data.get("category", ""),
+                }],
+            }
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+async def subscribe_page_to_webhook(
+    page_id: str,
+    page_access_token: str,
+    fields: str = "feed,messages",
+) -> Dict[str, Any]:
+    """Subscribe a Facebook Page to the Meta App's Webhook fields (feed, messages)."""
+    if not page_id or not page_access_token:
+        return {"success": False, "error": "Missing page_id or access_token"}
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{GRAPH_API_AI_URL}/{page_id}/subscribed_apps",
+                data={
+                    "subscribed_fields": fields,
+                    "access_token": page_access_token,
+                },
+            )
+            data = resp.json()
+            if resp.status_code == 200 and data.get("success"):
+                return {"success": True, "subscribed_fields": fields.split(","), "response": data}
+            return {"success": False, "error": data.get("error", {}).get("message", str(data))}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
+async def check_page_health(page_id: str, page_access_token: str) -> Dict[str, Any]:
+    """Verify a Page Access Token and check its subscribed webhook apps."""
+    if not page_id or not page_access_token:
+        return {"valid": False, "error": "Missing token"}
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            p_resp = await client.get(
+                f"{GRAPH_API_AI_URL}/{page_id}",
+                params={"fields": "id,name", "access_token": page_access_token},
+            )
+            p_data = p_resp.json()
+            if p_resp.status_code != 200 or p_data.get("error"):
+                return {
+                    "valid": False,
+                    "error": p_data.get("error", {}).get("message", "Token invalid"),
+                }
+            s_resp = await client.get(
+                f"{GRAPH_API_AI_URL}/{page_id}/subscribed_apps",
+                params={"access_token": page_access_token},
+            )
+            s_data = s_resp.json() if s_resp.status_code == 200 else {}
+            return {
+                "valid": True,
+                "page_id": str(p_data.get("id", page_id)),
+                "page_name": p_data.get("name", ""),
+                "subscribed_apps": s_data.get("data", []),
+            }
+    except Exception as e:
+        return {"valid": False, "error": str(e)}

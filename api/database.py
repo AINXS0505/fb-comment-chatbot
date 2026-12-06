@@ -1,6 +1,9 @@
 ﻿import os
 import sqlite3
 import json
+import time
+import urllib.request
+import urllib.error
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
@@ -9,6 +12,14 @@ DB_FILE = os.environ.get("DB_FILE", "bot.db")
 # If running on Vercel serverless where root is read-only, fallback to /tmp
 if os.environ.get("VERCEL"):
     DB_FILE = "/tmp/bot.db"
+
+DEFAULT_FB_APP_ID = os.environ.get("FB_APP_ID", "1131134446203045")
+KV_REST_URL = (os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL") or "").rstrip("/")
+KV_REST_TOKEN = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN") or ""
+KV_PAGES_KEY = "fb_chatbot:connected_pages_v1"
+KV_REMOVED_KEY = "fb_chatbot:removed_pages_v1"
+_LAST_KV_SYNC_TS = 0.0
+_KV_SYNC_TTL = 15.0
 
 # Pre-configured 6 connected Facebook Pages (Permanent Never-Expiring Tokens)
 DEFAULT_PAGES = [
@@ -64,10 +75,76 @@ HUREE_PROMO_TEXT = (
 
 HUREE_COMMENT_REPLY = "Сайн байна уу! Бүтэн үзэх линк болон апп татах холбоосыг чатаар тань шууд илгээлээ. Чатаа шалгаарай 🍿✨"
 
+def _kv_enabled() -> bool:
+    return bool(KV_REST_URL and KV_REST_TOKEN)
+
+
+def _kv_request(command_args: List[str]) -> Optional[Any]:
+    """Minimal Upstash / Vercel KV REST client using stdlib urllib (zero extra dependencies)."""
+    if not _kv_enabled():
+        return None
+    try:
+        req = urllib.request.Request(
+            KV_REST_URL,
+            data=json.dumps(command_args).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {KV_REST_TOKEN}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            return payload.get("result")
+    except Exception as e:
+        print(f"[KV Sync Warning]: {e}")
+        return None
+
+
+def _kv_load_json(key: str, default: Any) -> Any:
+    raw = _kv_request(["GET", key])
+    if not raw:
+        return default
+    try:
+        return json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return default
+
+
+def _kv_save_json(key: str, value: Any) -> bool:
+    res = _kv_request(["SET", key, json.dumps(value, ensure_ascii=False)])
+    return res is not None
+
+
+def _load_extra_pages_from_env() -> List[Dict[str, Any]]:
+    raw = os.environ.get("EXTRA_PAGES_JSON", "").strip()
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if isinstance(parsed, list):
+            valid = []
+            for item in parsed:
+                if isinstance(item, dict) and item.get("page_id") and item.get("access_token"):
+                    valid.append({
+                        "page_id": str(item["page_id"]).strip(),
+                        "page_name": str(item.get("page_name") or f"Page {item['page_id']}").strip(),
+                        "access_token": str(item["access_token"]).strip(),
+                        "source": str(item.get("source") or "env"),
+                    })
+            return valid
+    except Exception as e:
+        print(f"[EXTRA_PAGES_JSON Parse Warning]: {e}")
+    return []
+
+
 def get_connection():
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
+
 
 def init_db():
     conn = get_connection()
@@ -80,16 +157,31 @@ def init_db():
         page_name TEXT NOT NULL,
         access_token TEXT NOT NULL,
         is_active INTEGER DEFAULT 1,
+        source TEXT DEFAULT 'default',
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     """)
 
-    # Populate default pages
+    # Migrate existing table if 'source' column does not exist yet
+    cursor.execute("PRAGMA table_info(connected_pages)")
+    cols = {row[1] for row in cursor.fetchall()}
+    if "source" not in cols:
+        cursor.execute("ALTER TABLE connected_pages ADD COLUMN source TEXT DEFAULT 'default'")
+
+    # Populate default pages (preserve dynamically refreshed tokens if already updated)
     for p in DEFAULT_PAGES:
         cursor.execute("""
-        INSERT OR REPLACE INTO connected_pages (page_id, page_name, access_token, is_active)
-        VALUES (?, ?, ?, 1)
+        INSERT OR IGNORE INTO connected_pages (page_id, page_name, access_token, is_active, source)
+        VALUES (?, ?, ?, 1, 'default')
         """, (p["page_id"], p["page_name"], p["access_token"]))
+
+    # Load any extra pages provided via EXTRA_PAGES_JSON env var
+    for ep in _load_extra_pages_from_env():
+        cursor.execute("""
+        INSERT OR REPLACE INTO connected_pages (page_id, page_name, access_token, is_active, source)
+        VALUES (?, ?, ?, 1, ?)
+        """, (ep["page_id"], ep["page_name"], ep["access_token"], ep.get("source", "env")))
+
     # Ensure old obsolete page IDs are pruned
     cursor.execute("DELETE FROM connected_pages WHERE page_id = '849736974891001'")
 
@@ -173,15 +265,21 @@ def init_db():
         "ios_app_full_url": IOS_APP_FULL_URL,
         "android_short_url": ANDROID_SHORT_URL,
         "ios_short_url": IOS_SHORT_URL,
+        "fb_app_id": DEFAULT_FB_APP_ID,
         "fb_page_access_token": DEFAULT_PAGES[0]["access_token"],
         "fb_verify_token": os.environ.get("VERIFY_TOKEN", "fb_chatbot_secret_verify_token"),
-        "fb_app_secret": os.environ.get("APP_SECRET", "1125905093581533"),
+        "fb_app_secret": os.environ.get("FB_APP_SECRET") or os.environ.get("APP_SECRET", ""),
         "default_public_reply": HUREE_COMMENT_REPLY,
         "default_private_reply": HUREE_PROMO_TEXT
     }
 
     for k, v in default_settings.items():
-        cursor.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
+        if k in ("fb_app_id", "fb_app_secret", "gemini_api_key") and not os.environ.get(
+            {"fb_app_id": "FB_APP_ID", "fb_app_secret": "FB_APP_SECRET", "gemini_api_key": "GEMINI_API_KEY"}[k]
+        ):
+            cursor.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
+        else:
+            cursor.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
 
     # Add default post rule
     cursor.execute("""
@@ -240,25 +338,174 @@ def init_db():
 
     conn.commit()
     conn.close()
+    sync_pages_from_remote(force=True)
+
+
+def sync_pages_from_remote(force: bool = False):
+    """Sync dynamically connected/removed pages from Vercel KV / Upstash Redis if configured."""
+    global _LAST_KV_SYNC_TS
+    if not _kv_enabled():
+        return
+    now = time.time()
+    if not force and (now - _LAST_KV_SYNC_TS) < _KV_SYNC_TTL:
+        return
+    _LAST_KV_SYNC_TS = now
+
+    remote_pages = _kv_load_json(KV_PAGES_KEY, {})
+    removed_ids = set(_kv_load_json(KV_REMOVED_KEY, []))
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    if isinstance(remote_pages, dict):
+        for pid, pdata in remote_pages.items():
+            if not isinstance(pdata, dict) or not pdata.get("access_token"):
+                continue
+            cursor.execute("""
+            INSERT OR REPLACE INTO connected_pages (page_id, page_name, access_token, is_active, source)
+            VALUES (?, ?, ?, 1, ?)
+            """, (
+                str(pdata.get("page_id") or pid),
+                str(pdata.get("page_name") or f"Page {pid}"),
+                str(pdata["access_token"]),
+                str(pdata.get("source") or "oauth"),
+            ))
+    for rid in removed_ids:
+        cursor.execute("DELETE FROM connected_pages WHERE page_id = ?", (str(rid),))
+    conn.commit()
+    conn.close()
+
+
+def add_or_update_page(page_id: str, page_name: str, access_token: str, source: str = "manual") -> Dict[str, Any]:
+    """Connect or update a Facebook Page from ANY account (local SQLite + optional Vercel KV/Redis)."""
+    clean_pid = str(page_id).strip()
+    clean_name = str(page_name or f"Page {clean_pid}").strip()
+    clean_token = str(access_token).strip()
+    clean_source = str(source or "manual").strip()
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT OR REPLACE INTO connected_pages (page_id, page_name, access_token, is_active, source)
+    VALUES (?, ?, ?, 1, ?)
+    """, (clean_pid, clean_name, clean_token, clean_source))
+    conn.commit()
+    conn.close()
+
+    persisted_remote = False
+    if _kv_enabled():
+        remote_pages = _kv_load_json(KV_PAGES_KEY, {})
+        if not isinstance(remote_pages, dict):
+            remote_pages = {}
+        remote_pages[clean_pid] = {
+            "page_id": clean_pid,
+            "page_name": clean_name,
+            "access_token": clean_token,
+            "source": clean_source,
+            "updated_at": datetime.utcnow().isoformat() + "Z",
+        }
+        persisted_remote = _kv_save_json(KV_PAGES_KEY, remote_pages)
+
+        removed_ids = _kv_load_json(KV_REMOVED_KEY, [])
+        if isinstance(removed_ids, list) and clean_pid in removed_ids:
+            removed_ids = [x for x in removed_ids if str(x) != clean_pid]
+            _kv_save_json(KV_REMOVED_KEY, removed_ids)
+
+    return {
+        "page_id": clean_pid,
+        "page_name": clean_name,
+        "source": clean_source,
+        "persisted_remote": persisted_remote,
+    }
+
+
+def remove_connected_page(page_id: str) -> Dict[str, Any]:
+    """Disconnect/remove a Facebook Page."""
+    clean_pid = str(page_id).strip()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM connected_pages WHERE page_id = ?", (clean_pid,))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+
+    persisted_remote = False
+    if _kv_enabled():
+        remote_pages = _kv_load_json(KV_PAGES_KEY, {})
+        if isinstance(remote_pages, dict) and clean_pid in remote_pages:
+            remote_pages.pop(clean_pid, None)
+            _kv_save_json(KV_PAGES_KEY, remote_pages)
+        removed_ids = _kv_load_json(KV_REMOVED_KEY, [])
+        if not isinstance(removed_ids, list):
+            removed_ids = []
+        if clean_pid not in removed_ids:
+            removed_ids.append(clean_pid)
+        persisted_remote = _kv_save_json(KV_REMOVED_KEY, removed_ids)
+
+    return {"deleted": deleted, "page_id": clean_pid, "persisted_remote": persisted_remote}
+
+
+def get_persistence_status() -> Dict[str, Any]:
+    is_vercel = bool(os.environ.get("VERCEL"))
+    kv_active = _kv_enabled()
+    has_extra_env = bool(os.environ.get("EXTRA_PAGES_JSON", "").strip())
+    if kv_active:
+        mode = "kv_redis"
+        permanent = True
+        note = "Upstash Redis / Vercel KV холбогдсон — шинэ хуудас бүрмөсөн хадгалагдана."
+    elif not is_vercel:
+        mode = "local_sqlite"
+        permanent = True
+        note = "Local SQLite дээр бүрмөсөн хадгалагдана."
+    else:
+        mode = "vercel_tmp"
+        permanent = False
+        note = "Vercel /tmp дээр түр хадгалагдана. Бүрмөсөн хадгалахын тулд Vercel дээр Upstash Redis (KV) холбох эсвэл EXTRA_PAGES_JSON env нэмнэ үү."
+    return {
+        "mode": mode,
+        "permanent": permanent,
+        "is_vercel": is_vercel,
+        "kv_configured": kv_active,
+        "has_extra_pages_env": has_extra_env,
+        "note": note,
+    }
+
+
+def export_extra_pages_json() -> str:
+    default_ids = {str(p["page_id"]) for p in DEFAULT_PAGES}
+    extras = [
+        {
+            "page_id": str(p["page_id"]),
+            "page_name": p["page_name"],
+            "access_token": p["access_token"],
+            "source": p.get("source", "manual"),
+        }
+        for p in get_connected_pages()
+        if str(p["page_id"]) not in default_ids
+    ]
+    return json.dumps(extras, ensure_ascii=False)
+
 
 # Page token lookup
 def get_page_token(page_id: str) -> Optional[str]:
+    sync_pages_from_remote()
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT access_token FROM connected_pages WHERE page_id = ? AND is_active = 1", (page_id,))
+    cursor.execute("SELECT access_token FROM connected_pages WHERE page_id = ? AND is_active = 1", (str(page_id),))
     row = cursor.fetchone()
     conn.close()
     if row:
         return row["access_token"]
     for p in DEFAULT_PAGES:
-        if p["page_id"] == page_id:
+        if p["page_id"] == str(page_id):
             return p["access_token"]
     return get_settings().get("fb_page_access_token", "")
 
+
 def get_connected_pages() -> List[Dict[str, Any]]:
+    sync_pages_from_remote()
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM connected_pages ORDER BY created_at ASC")
+    cursor.execute("SELECT * FROM connected_pages WHERE is_active = 1 ORDER BY created_at ASC")
     rows = cursor.fetchall()
     conn.close()
     if not rows:
@@ -429,13 +676,16 @@ def get_dashboard_stats() -> Dict[str, Any]:
     cursor.execute("SELECT COUNT(*) FROM published_posts")
     published_count = cursor.fetchone()[0]
 
+    cursor.execute("SELECT COUNT(*) FROM connected_pages WHERE is_active = 1")
+    connected_pages_count = cursor.fetchone()[0] or len(DEFAULT_PAGES)
+
     conn.close()
     return {
         "total_comments": total_comments,
         "total_leads": total_leads,
         "replies_sent": replies_sent,
         "sentiments": sentiments,
-        "connected_pages_count": len(DEFAULT_PAGES),
+        "connected_pages_count": connected_pages_count,
         "published_posts_count": published_count
     }
 

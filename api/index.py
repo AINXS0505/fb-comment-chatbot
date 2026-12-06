@@ -4,6 +4,8 @@ import csv
 import io
 import json
 import random
+import secrets
+import urllib.parse
 import httpx
 import asyncio
 from pathlib import Path
@@ -396,10 +398,255 @@ async def process_webhook_event(body: Dict[str, Any], settings: Dict[str, str]):
 
 
 # --- REST API ENDPOINTS FOR DASHBOARD ---
+def _mask_token(tok: str) -> str:
+    if not tok:
+        return ""
+    if len(tok) <= 12:
+        return "***"
+    return f"{tok[:8]}...{tok[-6:]}"
+
+
+def _resolve_fb_app_creds() -> Dict[str, str]:
+    settings = database.get_settings()
+    app_id = (os.environ.get("FB_APP_ID") or settings.get("fb_app_id") or database.DEFAULT_FB_APP_ID or "").strip()
+    app_secret = (os.environ.get("FB_APP_SECRET") or os.environ.get("APP_SECRET") or settings.get("fb_app_secret") or "").strip()
+    # Ignore old placeholder where App ID was mistakenly stored as APP_SECRET
+    if app_secret in ("1125905093581533", app_id):
+        app_secret = ""
+    return {"app_id": app_id, "app_secret": app_secret}
+
+
+def _get_public_origin(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}".rstrip("/")
+
+
 @app.get("/api/pages")
 @app.get("/pages")
 async def get_pages():
-    return database.get_connected_pages()
+    default_ids = {str(p["page_id"]) for p in database.DEFAULT_PAGES}
+    pages = database.get_connected_pages()
+    safe_pages = []
+    for p in pages:
+        pid = str(p["page_id"])
+        safe_pages.append({
+            "page_id": pid,
+            "page_name": p["page_name"],
+            "is_active": p.get("is_active", 1),
+            "source": p.get("source") or ("default" if pid in default_ids else "manual"),
+            "is_default": pid in default_ids,
+            "has_token": bool(p.get("access_token")),
+            "token_preview": _mask_token(p.get("access_token", "")),
+            "created_at": p.get("created_at", ""),
+        })
+    return safe_pages
+
+
+@app.get("/api/auth/facebook/status")
+@app.get("/auth/facebook/status")
+async def fb_oauth_status(request: Request):
+    creds = _resolve_fb_app_creds()
+    origin = _get_public_origin(request)
+    callback_url = f"{origin}/api/auth/facebook/callback"
+    return {
+        "app_id": creds["app_id"],
+        "has_app_secret": bool(creds["app_secret"]),
+        "oauth_ready": bool(creds["app_id"] and creds["app_secret"]),
+        "callback_url": callback_url,
+        "persistence": database.get_persistence_status(),
+    }
+
+
+@app.get("/api/auth/facebook/login")
+@app.get("/auth/facebook/login")
+async def fb_oauth_login(request: Request):
+    creds = _resolve_fb_app_creds()
+    origin = _get_public_origin(request)
+    callback_url = f"{origin}/api/auth/facebook/callback"
+    if not creds["app_id"] or not creds["app_secret"]:
+        err = urllib.parse.quote("FB_APP_SECRET тохируулаагүй байна. Тохиргоо эсвэл Vercel Env дээр FB_APP_SECRET оруулаад дахин оролдоно уу.")
+        return RedirectResponse(url=f"/?fb_oauth_error={err}", status_code=302)
+
+    state = secrets.token_urlsafe(16)
+    oauth_url = facebook_service.build_facebook_oauth_url(
+        app_id=creds["app_id"],
+        redirect_uri=callback_url,
+        state=state,
+    )
+    return RedirectResponse(url=oauth_url, status_code=302)
+
+
+@app.get("/api/auth/facebook/callback")
+@app.get("/auth/facebook/callback")
+async def fb_oauth_callback(
+    request: Request,
+    code: Optional[str] = None,
+    error: Optional[str] = None,
+    error_description: Optional[str] = None,
+):
+    if error or not code:
+        msg = error_description or error or "Facebook нэвтрэлт цуцлагдлаа."
+        return RedirectResponse(url=f"/?fb_oauth_error={urllib.parse.quote(msg)}", status_code=302)
+
+    creds = _resolve_fb_app_creds()
+    origin = _get_public_origin(request)
+    callback_url = f"{origin}/api/auth/facebook/callback"
+
+    tok_res = await facebook_service.exchange_code_for_user_token(
+        code=code,
+        redirect_uri=callback_url,
+        app_id=creds["app_id"],
+        app_secret=creds["app_secret"],
+    )
+    if not tok_res.get("success"):
+        err = tok_res.get("error", "OAuth токен солиход алдаа гарлаа.")
+        return RedirectResponse(url=f"/?fb_oauth_error={urllib.parse.quote(err)}", status_code=302)
+
+    # Extend to Long-Lived User Token so /me/accounts yields Never-Expiring Page Access Tokens
+    ext_res = await facebook_service.exchange_for_long_lived_user_token(
+        short_token=tok_res["access_token"],
+        app_id=creds["app_id"],
+        app_secret=creds["app_secret"],
+    )
+    effective_user_token = ext_res.get("access_token") or tok_res["access_token"]
+
+    pages_res = await facebook_service.get_user_managed_pages(effective_user_token)
+    if not pages_res.get("success") or not pages_res.get("pages"):
+        err = pages_res.get("error") or "Энэ Facebook хаяг дээр холбох зөвшөөрөгдсөн Page олдсонгүй."
+        return RedirectResponse(url=f"/?fb_oauth_error={urllib.parse.quote(err)}", status_code=302)
+
+    connected_names = []
+    for p in pages_res["pages"]:
+        pid = str(p["page_id"])
+        pname = p["page_name"]
+        ptok = p["access_token"]
+        database.add_or_update_page(pid, pname, ptok, source="oauth")
+        await facebook_service.subscribe_page_to_webhook(pid, ptok, "feed,messages")
+        connected_names.append(pname)
+
+    qs = urllib.parse.urlencode({
+        "fb_oauth_status": "success",
+        "connected": len(connected_names),
+        "pages": ", ".join(connected_names[:5]),
+    })
+    return RedirectResponse(url=f"/?{qs}", status_code=302)
+
+
+class ConnectPageRequest(BaseModel):
+    access_token: str
+    page_id: Optional[str] = None
+    page_name: Optional[str] = None
+    subscribe_webhook: Optional[bool] = True
+
+
+@app.post("/api/pages/connect")
+@app.post("/pages/connect")
+async def connect_facebook_pages(payload: ConnectPageRequest):
+    """
+    Ямар ч Facebook хаяг эсвэл аппаас гаргасан Page Access Token эсвэл User Access Token-оор
+    1 буюу хэд хэдэн хуудсыг шууд шалгаж, Webhook (feed, messages) холбоод бүртгэх.
+    """
+    creds = _resolve_fb_app_creds()
+    resolved = await facebook_service.inspect_token_and_resolve_pages(
+        raw_token=payload.access_token,
+        app_id=creds["app_id"],
+        app_secret=creds["app_secret"],
+    )
+    if not resolved.get("success"):
+        raise HTTPException(status_code=400, detail=resolved.get("error", "Токен шалгахад алдаа гарлаа."))
+
+    pages_to_add = resolved.get("pages", [])
+    requested_pid = (payload.page_id or "").strip()
+    if requested_pid and requested_pid.lower() != "all":
+        matched = [p for p in pages_to_add if str(p["page_id"]) == requested_pid]
+        if matched:
+            pages_to_add = matched
+        elif resolved.get("token_type") == "page":
+            # User explicitly supplied page_id for a direct page token
+            pages_to_add = [{
+                "page_id": requested_pid,
+                "page_name": (payload.page_name or pages_to_add[0]["page_name"]).strip(),
+                "access_token": payload.access_token.strip(),
+            }]
+        else:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Энэ токеноор Page ID {requested_pid} олдсонгүй. Олдсон хуудсууд: "
+                + ", ".join(f"{x['page_name']} ({x['page_id']})" for x in pages_to_add),
+            )
+
+    connected_results = []
+    for p in pages_to_add:
+        pid = str(p["page_id"])
+        pname = (payload.page_name.strip() if (payload.page_name and len(pages_to_add) == 1) else p["page_name"])
+        ptok = p["access_token"]
+
+        saved = database.add_or_update_page(pid, pname, ptok, source=f"token_{resolved.get('token_type', 'page')}")
+
+        webhook_res = {"success": False, "skipped": True}
+        if payload.subscribe_webhook is not False:
+            webhook_res = await facebook_service.subscribe_page_to_webhook(pid, ptok, "feed,messages")
+
+        connected_results.append({
+            "page_id": pid,
+            "page_name": pname,
+            "token_preview": _mask_token(ptok),
+            "persisted_remote": saved.get("persisted_remote", False),
+            "webhook_subscribed": bool(webhook_res.get("success")),
+            "webhook_error": webhook_res.get("error"),
+        })
+
+    return {
+        "status": "ok",
+        "token_type": resolved.get("token_type"),
+        "extended_to_never_expiring": resolved.get("extended_to_never_expiring", False),
+        "connected_count": len(connected_results),
+        "pages": connected_results,
+        "persistence": database.get_persistence_status(),
+        "extra_pages_json": database.export_extra_pages_json(),
+    }
+
+
+@app.post("/api/pages/{page_id}/subscribe")
+@app.post("/pages/{page_id}/subscribe")
+async def subscribe_single_page_webhook(page_id: str):
+    tok = database.get_page_token(page_id)
+    if not tok:
+        raise HTTPException(status_code=404, detail="Хуудасны токен олдсонгүй.")
+    res = await facebook_service.subscribe_page_to_webhook(page_id, tok, "feed,messages")
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("error", "Webhook холбож чадсангүй."))
+    return {"status": "ok", "page_id": page_id, "webhook": res}
+
+
+@app.get("/api/pages/{page_id}/health")
+@app.get("/pages/{page_id}/health")
+async def check_single_page_health(page_id: str):
+    tok = database.get_page_token(page_id)
+    if not tok:
+        return {"valid": False, "error": "Токен олдсонгүй"}
+    return await facebook_service.check_page_health(page_id, tok)
+
+
+@app.delete("/api/pages/{page_id}")
+@app.delete("/pages/{page_id}")
+async def disconnect_facebook_page(page_id: str):
+    res = database.remove_connected_page(page_id)
+    return {
+        "status": "ok",
+        "deleted": res.get("deleted", False),
+        "page_id": page_id,
+        "persistence": database.get_persistence_status(),
+    }
+
+
+@app.get("/api/pages/export-env")
+async def export_extra_pages_env():
+    return {
+        "persistence": database.get_persistence_status(),
+        "extra_pages_json": database.export_extra_pages_json(),
+    }
 
 @app.get("/api/stats")
 @app.get("/stats")
@@ -473,12 +720,22 @@ async def export_leads_csv():
 @app.get("/api/settings")
 @app.get("/settings")
 async def get_settings():
-    return database.get_settings()
+    s = database.get_settings()
+    creds = _resolve_fb_app_creds()
+    s["fb_app_id"] = creds["app_id"]
+    s["has_fb_app_secret"] = bool(creds["app_secret"])
+    # Do not leak raw app secret to browser
+    s["fb_app_secret"] = ""
+    return s
 
 @app.post("/api/settings")
 @app.post("/settings")
 async def update_settings(payload: Dict[str, Any]):
-    database.update_settings(payload)
+    clean_payload = dict(payload)
+    # Only update fb_app_secret if a non-empty value was explicitly submitted
+    if "fb_app_secret" in clean_payload and not str(clean_payload["fb_app_secret"] or "").strip():
+        clean_payload.pop("fb_app_secret", None)
+    database.update_settings(clean_payload)
     return {"status": "ok"}
 
 # --- MOBILE REMOTE COMMAND & AUTO-SYNC ENDPOINTS ---

@@ -2949,12 +2949,14 @@
           })
         });
         const data = await res.json();
-        const perPageHtml = (data.results || []).map(r =>
-          `<div class="flex items-center justify-between text-[11px] py-0.5">
+        const perPageHtml = (data.results || []).map(r => {
+          const skipTxt = r.skipped_window_count ? ` | <span class="text-amber-700">🔒 24ц/хариулаагүй: ${r.skipped_window_count}</span>` : '';
+          const failTxt = r.failed_count ? ` | <span class="text-rose-600">❌ Алдаа: ${r.failed_count}</span>` : '';
+          return `<div class="flex items-center justify-between text-[11px] py-1 gap-2 flex-wrap">
             <span class="font-semibold text-slate-700">${r.page_name || r.page_id}</span>
-            <span class="text-emerald-700 font-bold">✅ ${r.sent_count || 0} / ${r.total_targets || 0} хүн</span>
-          </div>`
-        ).join('');
+            <span class="text-emerald-700 font-bold">✅ ${r.sent_count || 0} / ${r.total_targets || 0}${skipTxt}${failTxt}</span>
+          </div>`;
+        }).join('');
 
         if (resBox) {
           resBox.innerHTML = `

@@ -173,9 +173,9 @@ def is_spam_comment(text: str) -> bool:
         if sp in t:
             return True
 
-    # Block third party links (except huree.site and our official short app links)
+    # Block third party links (except huree.site and our official app links)
     if ("http://" in t or "https://" in t or "www." in t) and not any(
-        allowed in t for allowed in ["huree.site", "fb-comment-chatbot.vercel.app", "apps.apple.com/app/id6832608366"]
+        allowed in t for allowed in ["huree.site", "fb-comment-chatbot.vercel.app", "apps.apple.com/app/id6832608366", "play.google.com/store/apps/details?id=mn.khuree.mobile"]
     ):
         return True
 

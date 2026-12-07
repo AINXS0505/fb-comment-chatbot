@@ -45,9 +45,9 @@ DEFAULT_PAGES = [
 ]
 
 WEB_SHORT_URL = "https://huree.site"
-ANDROID_APP_FULL_URL = "https://drive.google.com/file/d/1Ydl42GjFsFFkxscaMLhdddFfrD7QqC2M/view"
+ANDROID_APP_FULL_URL = "https://play.google.com/store/apps/details?id=mn.khuree.mobile&hl=en"
 IOS_APP_FULL_URL = "https://apps.apple.com/us/app/%D1%85%D2%AF%D1%80%D1%8D%D1%8D/id6832608366"
-ANDROID_SHORT_URL = "https://fb-comment-chatbot.vercel.app/a"
+ANDROID_SHORT_URL = "https://play.google.com/store/apps/details?id=mn.khuree.mobile"
 IOS_SHORT_URL = "https://apps.apple.com/app/id6832608366"
 
 HUREE_PROMO_TEXT = (

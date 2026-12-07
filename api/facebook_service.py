@@ -418,7 +418,7 @@ async def broadcast_new_post_to_messenger(
     extra_psids: Optional[List[str]] = None,
     max_recipients: int = 100,
     web_link: str = "https://huree.site",
-    android_link: str = "https://fb-comment-chatbot.vercel.app/a",
+    android_link: str = "https://play.google.com/store/apps/details?id=mn.khuree.mobile",
     ios_link: str = "https://apps.apple.com/app/id6832608366"
 ) -> Dict[str, Any]:
     """

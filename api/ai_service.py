@@ -7,7 +7,7 @@ from typing import Dict, Any, Optional
 MONGOLIAN_PHONE_REGEX = re.compile(r'(?:\+?976[\s-]?)?(?:[89][0-9]{7}|7[0-9]{7})')
 
 WEB_SHORT_URL = "https://huree.site"
-ANDROID_SHORT_URL = "https://fb-comment-chatbot.vercel.app/a"
+ANDROID_SHORT_URL = "https://play.google.com/store/apps/details?id=mn.khuree.mobile"
 IOS_SHORT_URL = "https://apps.apple.com/app/id6832608366"
 
 HUREE_PROMO_TEXT = (
@@ -106,7 +106,7 @@ async def analyze_and_generate_replies(
 1. Хэрэв хэрэглэгч 2 оронтой тоо (ж: "22", "45", "88") эсвэл "үзэх", "линк", "бүтэн" гэж бичвэл:
    - public_reply: "Сайн байна уу {sender_name}! Бүтэн үзэх линк болон апп татах холбоосыг чатаар тань шууд илгээлээ 🍿✨" маягийн 1 богино өгүүлбэр.
    - private_reply: 3 алхамт богино заавар + Вэб/Android/iPhone богино линк + Үнэ (3,900₮ / 15,900₮) + "Гацсан зүйл байвал энд бичээрэй, тусалъя!".
-2. Хэрэв хэрэглэгч апп асуувал (Android/iPhone/татах): яг тохирох богино апп линк болон суулгах товч заавар өгнө (Android: линк дээр дараад татаж суулгана, iPhone: App Store-оос шууд татна).
+2. Хэрэв хэрэглэгч апп асуувал (Android/iPhone/татах): яг тохирох апп линк болон суулгах товч заавар өгнө (Android: Play Store-оос шууд татна, iPhone: App Store-оос шууд татна).
 3. Хэрэв бүртгүүлэх, нэвтрэх, QPay төлөх эсвэл кино олох дээр асуувал: зөвхөн тэр алхмыг нь маш энгийн 2-3 мөрөөр тайлбарлаад, цааш үзэж чадсан эсэхийг нь асууна.
 4. Урт, нуршуу тайлбар БҮҮ бич. Гар утсан дээр 3 секундэд уншаад шууд дараад ордог БОГИНО, ЦЭГЦТЭЙ, ОЙЛГОМЖТОЙ байх ёстой.
 5. ЗӨВХӨН дээрх богино линкүүдийг ашиглана (урт Google Drive эсвэл урт Apple линк БҮҮ бич).
@@ -202,7 +202,7 @@ def fallback_rule_based_response(
             "public_reply": f"Сайн байна уу {sender_name}! Android болон iPhone апп татах богино линкийг чатаар тань шууд илгээлээ 📱✨",
             "private_reply": (
                 f"Сайн байна уу {sender_name}! 📱 Апп татах богино холбоосууд:\n\n"
-                f"🤖 Android: {l['android']} (дараад татаж суулгана)\n"
+                f"🤖 Android: {l['android']} (Play Store-оос шууд татна)\n"
                 f"🍎 iPhone: {l['ios']} (App Store-оос шууд татна)\n"
                 f"🌐 Эсвэл вэбээр шууд үзэх: {l['web']}\n\n"
                 "🔹 1 кино — 3,900₮ | 🔹 Бүх кино (VIP) — 15,900₮ (QPay)\n"

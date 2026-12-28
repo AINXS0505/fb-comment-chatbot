@@ -154,7 +154,7 @@
                   </div>
                   <div>
                     <span class="block font-bold text-slate-800" id="quick-publish-title">Сонгосон хуудсанд нийтлэх</span>
-                    <span class="block text-[11px] text-slate-500" id="quick-publish-hint">Шалгасан 6 хуудас дээр зэрэг нийтлэхэд бэлэн</span>
+                    <span class="block text-[11px] text-slate-500" id="quick-publish-hint">Шалгасан 8 хуудас дээр зэрэг нийтлэхэд бэлэн</span>
                   </div>
                 </div>
                 <button type="button" onclick="document.getElementById('form-multi-publish').requestSubmit()" class="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-bold rounded-xl text-xs transition shadow-md shadow-indigo-100 flex items-center justify-center gap-2 whitespace-nowrap">
@@ -474,6 +474,8 @@
                   <option value="1508100029049981">Tenger Drama mongolia</option>
                   <option value="1391701170699267">Lolo Drama</option>
                   <option value="121180834405750">Dornod Ai</option>
+                  <option value="1473898399148965">Huree Kino App II</option>
+                  <option value="1474574369081553">Хүрээ Кино Апп</option>
                 </select>
                 <button type="button" id="btn-load-existing-posts" onclick="loadExistingPagePosts()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition flex items-center gap-1.5 whitespace-nowrap">
                   <i class="fa-solid fa-rotate"></i> Татах
@@ -496,7 +498,7 @@
                 </span>
                 <select id="bc-target-scope" class="px-2.5 py-1.5 text-xs font-semibold border border-emerald-300 rounded-lg bg-white text-emerald-900">
                   <option value="selected">Зөвхөн энэ хуудасны чат бичсэн хүмүүс рүү</option>
-                  <option value="all" selected>Бүх 6 хуудасны чат бичсэн хүмүүс рүү</option>
+                  <option value="all" selected>Бүх 8 хуудасны чат бичсэн хүмүүс рүү</option>
                 </select>
               </div>
               <input type="hidden" id="bc-selected-post-id" value="">
@@ -711,7 +713,7 @@
               <i class="fa-brands fa-facebook"></i>
             </div>
             <div>
-              <h2 class="text-base font-bold">Холбогдсон Facebook Хуудсууд (<span id="banner-page-count">6</span>)</h2>
+              <h2 class="text-base font-bold">Холбогдсон Facebook Хуудсууд (<span id="banner-page-count">8</span>)</h2>
               <p class="text-xs text-blue-200">Webhook & Auto-reply идэвхжсэн</p>
             </div>
           </div>
@@ -2243,7 +2245,9 @@
       { id: '1352524827955013', name: 'WOW Mini Drama', isPrimary: false },
       { id: '1508100029049981', name: 'Tenger Drama mongolia', isPrimary: false },
       { id: '1391701170699267', name: 'Lolo Drama', isPrimary: false },
-      { id: '121180834405750',  name: 'Dornod Ai', isPrimary: false }
+      { id: '121180834405750',  name: 'Dornod Ai', isPrimary: false },
+      { id: '1473898399148965', name: 'Huree Kino App II', isPrimary: false },
+      { id: '1474574369081553', name: 'Хүрээ Кино Апп', isPrimary: false }
     ];
 
     function openPerPageBoardFromManualInput() {

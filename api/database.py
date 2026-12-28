@@ -10,7 +10,7 @@ DB_FILE = os.environ.get("DB_FILE", "bot.db")
 if os.environ.get("VERCEL"):
     DB_FILE = "/tmp/bot.db"
 
-# Pre-configured 6 connected Facebook Pages (Permanent Never-Expiring Tokens)
+# Pre-configured 8 connected Facebook Pages (Permanent Never-Expiring Tokens)
 DEFAULT_PAGES = [
     {
         "page_id": "2159494444293875",
@@ -41,6 +41,16 @@ DEFAULT_PAGES = [
         "page_id": "121180834405750",
         "page_name": "Dornod Ai",
         "access_token": "EAAQEwsLb8KUBTONNvyW0TDyqyUbXTPk2VWi0DAgKVF6T1JVcZCG8nPASOOJEVo9cxUrRMG04KPpQcLfvFWoxnZCILJitRjNy3FfzJ40K1zzFZBfRt6ZBOqsw9xesOzjoyV2hv7oSp9l9ojXgxJr6XCuC6EGzX3563oaE6F4BTxftQUruEsKkZCnAzZCRu5aLqs7YAl3AHZCdjZC8k6pFM3MQZCp4ZD"
+    },
+    {
+        "page_id": "1473898399148965",
+        "page_name": "Huree Kino App II",
+        "access_token": "EAAP6TlFxJioBTdOd02vCPqMsGaUztjviIhnMGwdhTGIzBcP0y1TEfxI7bwsfTCJBe88DYBGpsSpd4cfK1SNuXyUBZAxhLztUcuCHPUIGMHQFnpnyTXPEilIGTLZCDDJJbglk19GfqgRqP2KxMZBCc382TZBnMozFStd3JjZAbS0ZA22LMBZCp8fJDbVS41b1gKJB1wgZBbgJjNOZCyMB3yOF1oAZDZD"
+    },
+    {
+        "page_id": "1474574369081553",
+        "page_name": "Хүрээ Кино Апп",
+        "access_token": "EAAP6TlFxJioBTftrpO4ksNFoNQvuIywAQebt2NIQPr5ZCPIzZAB4GZCm8EZBJZBkAMhnOj9WmUVVKX2T8pXBgvB9LvatfjbyFiUHClvZClCte8KWyRxqBmHYzmwPEGkmcRSLliZComYgZB0vZAWtGMwpirusyUZBZBfenRrd67yxPr4WQk0XXg8ZBQ6FJThRUieyIlib2jjTzYhUAxevKVqRzrVbSQZDZD"
     }
 ]
 

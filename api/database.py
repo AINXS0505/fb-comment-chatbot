@@ -59,6 +59,8 @@ ANDROID_APP_FULL_URL = "https://play.google.com/store/apps/details?id=mn.khuree.
 IOS_APP_FULL_URL = "https://apps.apple.com/us/app/%D1%85%D2%AF%D1%80%D1%8D%D1%8D/id6832608366"
 ANDROID_SHORT_URL = "https://play.google.com/store/apps/details?id=mn.khuree.mobile"
 IOS_SHORT_URL = "https://apps.apple.com/app/id6832608366"
+APP_GUIDE_VIDEO_SHARE_URL = "https://www.facebook.com/share/r/1A2Mxdbup7/"
+APP_GUIDE_VIDEO_CANONICAL_URL = "https://www.facebook.com/reel/1801136704326969/"
 
 HUREE_PROMO_TEXT = (
     "Сайн байна уу! 🎬🍿 Киногоо шууд үзэхэд ердөө 3 алхам:\n\n"
@@ -183,6 +185,8 @@ def init_db():
         "ios_app_full_url": IOS_APP_FULL_URL,
         "android_short_url": ANDROID_SHORT_URL,
         "ios_short_url": IOS_SHORT_URL,
+        "app_guide_video_url": APP_GUIDE_VIDEO_SHARE_URL,
+        "app_guide_video_canonical_url": APP_GUIDE_VIDEO_CANONICAL_URL,
         "fb_page_access_token": DEFAULT_PAGES[0]["access_token"],
         "fb_verify_token": os.environ.get("VERIFY_TOKEN", "fb_chatbot_secret_verify_token"),
         "fb_app_secret": os.environ.get("APP_SECRET", "1125905093581533"),

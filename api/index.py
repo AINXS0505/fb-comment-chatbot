@@ -230,17 +230,29 @@ async def process_webhook_event(body: Dict[str, Any], settings: Dict[str, str]):
         # Тухайн хуудасны Page Access Token-г дуудах
         page_token = database.get_page_token(page_id) or settings.get("fb_page_access_token", "")
 
-        # --- 1. DIRECT MESSENGER CHAT (Шууд Messenger чатаар ирсэн зурваст хариулах) ---
+        # --- 1. DIRECT MESSENGER CHAT & POSTBACKS (Шууд чат, Ice Breaker болон товч даралт) ---
         for msg_event in entry.get("messaging", []):
             sender_id = str(msg_event.get("sender", {}).get("id") or "")
             if sender_id in all_page_ids or sender_id == page_id or not sender_id:
                 continue
-            msg_obj = msg_event.get("message", {})
+
+            msg_obj = msg_event.get("message") or {}
+            postback_obj = msg_event.get("postback") or {}
+
             if msg_obj.get("is_echo"):
                 continue
-            msg_id = str(msg_obj.get("mid") or "")
-            msg_text = str(msg_obj.get("text") or "").strip()
-            if not msg_text:
+
+            postback_payload = str(postback_obj.get("payload") or "").strip()
+            postback_title = str(postback_obj.get("title") or "").strip()
+            quick_reply_payload = str((msg_obj.get("quick_reply") or {}).get("payload") or "").strip()
+            effective_payload = postback_payload or quick_reply_payload
+
+            msg_id = str(msg_obj.get("mid") or postback_obj.get("mid") or "")
+            if not msg_id and postback_payload:
+                msg_id = f"pb_{page_id}_{sender_id}_{msg_event.get('timestamp', '')}_{postback_payload}"
+
+            msg_text = str(msg_obj.get("text") or postback_title or "").strip()
+            if not msg_text and not effective_payload:
                 if msg_id and (msg_obj.get("attachments") or msg_obj.get("sticker_id")):
                     msg_text = "Сайн байна уу"
                 else:
@@ -253,18 +265,120 @@ async def process_webhook_event(body: Dict[str, Any], settings: Dict[str, str]):
                 print(f"[Skip duplicate / in-flight Direct Message]: {msg_id}")
                 continue
 
-            # Спам шалгах
-            if is_spam_comment(msg_text):
+            # Спам шалгах (товч даралтаас бусад энгийн текстэд)
+            if not effective_payload and is_spam_comment(msg_text):
                 print(f"[Spam Direct Message ignored]: {msg_id}")
                 continue
 
-            print(f"[Processing Direct Messenger]: Page: {page_id}, Sender: {sender_id}, Text: {msg_text}")
+            print(
+                f"[Processing Direct Messenger]: Page: {page_id}, Sender: {sender_id}, "
+                f"Payload: {effective_payload or '-'}, Text: {msg_text}"
+            )
             database.upsert_messenger_subscriber(
                 page_id=page_id,
                 psid=sender_id,
                 sender_name="Чат хэрэглэгч",
-                last_message=msg_text
+                last_message=msg_text or effective_payload
             )
+
+            web_link = settings.get("web_short_url", database.WEB_SHORT_URL)
+            android_link = settings.get("android_short_url", database.ANDROID_SHORT_URL)
+            ios_link = settings.get("ios_short_url", database.IOS_SHORT_URL)
+            app_video_share = settings.get("app_guide_video_url", database.APP_GUIDE_VIDEO_SHARE_URL)
+            app_video_canonical = settings.get("app_guide_video_canonical_url", database.APP_GUIDE_VIDEO_CANONICAL_URL)
+
+            lower_txt = msg_text.lower()
+            is_app_guide_trigger = (
+                effective_payload == "APP_INSTALL_HELP"
+                or any(kw in lower_txt for kw in [
+                    "апп татах заавар",
+                    "app tatah zaawar",
+                    "app tatah zaavar",
+                    "апп суулгах заавар",
+                    "апп татах видео",
+                    "app tatah video",
+                ])
+            )
+
+            # A) '📱 Апп татах заавар' товч / Ice Breaker / Quick Reply / Текст -> Видео заавар илгээх
+            if is_app_guide_trigger:
+                if page_token:
+                    await facebook_service.send_app_guide_video_reply(
+                        recipient_id=sender_id,
+                        access_token=page_token,
+                        video_share_url=app_video_share,
+                        video_canonical_url=app_video_canonical,
+                        web_link=web_link,
+                        android_link=android_link,
+                        ios_link=ios_link
+                    )
+                database.log_comment(
+                    comment_id=msg_id,
+                    post_id="direct_chat",
+                    sender_id=sender_id,
+                    sender_name="Чат хэрэглэгч",
+                    comment_text=msg_text or "📱 Апп татах заавар",
+                    sentiment="positive",
+                    intent="app_guide_video",
+                    public_reply="[App Guide Video Button]",
+                    private_reply=f"[Видео заавар илгээсэн] {app_video_share}",
+                    phone=None
+                )
+                continue
+
+            # B) '🔔 Шинэ кино мэдэгдэл авах' товч даралт
+            if effective_payload == "OPTIN_NEW_MOVIES":
+                optin_msg = (
+                    "Баярлалаа! 🔔✨ Шинэ кино, mini drama ормогц танд чатаар шууд мэдэгдэж байх болно.\n\n"
+                    f"🌐 Вэб: {web_link}\n"
+                    f"🤖 Android апп: {android_link}\n"
+                    f"🍎 iPhone апп: {ios_link}\n\n"
+                    "Апп татаж суулгах заавар үзэх бол доорх «📱 Апп татах заавар» товч дээр дараарай! 🎬"
+                )
+                if page_token:
+                    await facebook_service.send_direct_chat_reply(
+                        recipient_id=sender_id,
+                        message=optin_msg,
+                        access_token=page_token,
+                        quick_replies=facebook_service.DEFAULT_QUICK_REPLIES
+                    )
+                database.log_comment(
+                    comment_id=msg_id,
+                    post_id="direct_chat",
+                    sender_id=sender_id,
+                    sender_name="Чат хэрэглэгч",
+                    comment_text=msg_text or "🔔 Шинэ кино мэдэгдэл авах",
+                    sentiment="positive",
+                    intent="optin_movies",
+                    public_reply="[Messenger Button]",
+                    private_reply=optin_msg,
+                    phone=None
+                )
+                continue
+
+            # C) 'GET_STARTED' эсвэл 'HOW_TO_WATCH' товч даралт
+            if effective_payload in ("GET_STARTED", "HOW_TO_WATCH"):
+                if page_token:
+                    await facebook_service.send_direct_chat_reply(
+                        recipient_id=sender_id,
+                        message=default_private_reply,
+                        access_token=page_token,
+                        quick_replies=facebook_service.DEFAULT_QUICK_REPLIES
+                    )
+                database.log_comment(
+                    comment_id=msg_id,
+                    post_id="direct_chat",
+                    sender_id=sender_id,
+                    sender_name="Чат хэрэглэгч",
+                    comment_text=msg_text or effective_payload,
+                    sentiment="positive",
+                    intent="how_to_watch",
+                    public_reply="[Messenger Starter Button]",
+                    private_reply=default_private_reply,
+                    phone=None
+                )
+                continue
+
             analysis = await ai_service.analyze_and_generate_replies(
                 comment_text=msg_text,
                 sender_name="Үйлчлүүлэгч",
@@ -279,7 +393,8 @@ async def process_webhook_event(body: Dict[str, Any], settings: Dict[str, str]):
                 await facebook_service.send_direct_chat_reply(
                     recipient_id=sender_id,
                     message=chat_reply_msg,
-                    access_token=page_token
+                    access_token=page_token,
+                    quick_replies=facebook_service.DEFAULT_QUICK_REPLIES
                 )
 
             database.log_comment(
@@ -1648,5 +1763,42 @@ async def broadcast_post_endpoint(payload: BroadcastPostRequest):
 @app.get("/broadcast-logs")
 async def get_broadcast_logs_endpoint(limit: int = 30):
     return database.get_broadcast_logs(limit)
+
+
+@app.post("/api/setup-messenger-menu")
+@app.get("/api/setup-messenger-menu")
+@app.post("/setup-messenger-menu")
+@app.get("/setup-messenger-menu")
+async def setup_messenger_menu_endpoint(page_id: Optional[str] = None):
+    """
+    Бүх холбогдсон Facebook Page-үүдийн Messenger чатын эхэнд харагдах
+    '📱 Апп татах заавар' Ice Breaker товч, Persistent Menu болон
+    messaging_postbacks webhook-ийг нэг дор идэвхжүүлэх.
+    """
+    settings = database.get_settings()
+    web_link = settings.get("web_short_url", database.WEB_SHORT_URL)
+    all_pages = database.get_connected_pages()
+    if page_id and page_id != "all":
+        target_pages = [p for p in all_pages if str(p["page_id"]) == str(page_id)]
+    else:
+        target_pages = all_pages
+
+    results = []
+    for p in target_pages:
+        res = await facebook_service.setup_messenger_profile(
+            page_id=str(p["page_id"]),
+            page_name=p["page_name"],
+            access_token=p["access_token"],
+            web_link=web_link
+        )
+        results.append(res)
+
+    return {
+        "status": "ok",
+        "total_pages": len(results),
+        "success_count": sum(1 for r in results if r.get("success")),
+        "app_guide_video_url": settings.get("app_guide_video_url", database.APP_GUIDE_VIDEO_SHARE_URL),
+        "results": results
+    }
 
 

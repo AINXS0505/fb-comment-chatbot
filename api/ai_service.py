@@ -199,9 +199,10 @@ def fallback_rule_based_response(
             "sentiment": "question",
             "intent": "app_download",
             "phone": phone,
-            "public_reply": f"Сайн байна уу {sender_name}! Android болон iPhone апп татах богино линкийг чатаар тань шууд илгээлээ 📱✨",
+            "public_reply": f"Сайн байна уу {sender_name}! Android болон iPhone апп татах видео заавар болон холбоосыг чатаар тань шууд илгээлээ 📱✨",
             "private_reply": (
-                f"Сайн байна уу {sender_name}! 📱 Апп татах богино холбоосууд:\n\n"
+                f"Сайн байна уу {sender_name}! 📱 Апп татах видео заавар болон холбоосууд:\n\n"
+                "🎬 Видео заавар: https://www.facebook.com/share/r/1A2Mxdbup7/\n\n"
                 f"🤖 Android: {l['android']} (Play Store-оос шууд татна)\n"
                 f"🍎 iPhone: {l['ios']} (App Store-оос шууд татна)\n"
                 f"🌐 Эсвэл вэбээр шууд үзэх: {l['web']}\n\n"

@@ -1,6 +1,7 @@
 ﻿import hmac
 import hashlib
 import asyncio
+import re
 import urllib.parse
 from datetime import datetime, timezone, timedelta
 import httpx
@@ -10,6 +11,22 @@ GRAPH_API_VERSION = "v21.0"
 GRAPH_API_URL = f"https://graph.facebook.com/{GRAPH_API_VERSION}"
 GRAPH_API_AI_VERSION = "v27.0"
 GRAPH_API_AI_URL = f"https://graph.facebook.com/{GRAPH_API_AI_VERSION}"
+
+DEFAULT_APP_GUIDE_SHARE_URL = "https://www.facebook.com/share/r/1A2Mxdbup7/"
+DEFAULT_APP_GUIDE_CANONICAL_URL = "https://www.facebook.com/reel/1801136704326969/"
+
+DEFAULT_QUICK_REPLIES = [
+    {
+        "content_type": "text",
+        "title": "📱 Апп татах заавар",
+        "payload": "APP_INSTALL_HELP"
+    },
+    {
+        "content_type": "text",
+        "title": "🔔 Шинэ кино мэдэгдэл авах",
+        "payload": "OPTIN_NEW_MOVIES"
+    }
+]
 
 def verify_signature(raw_body: bytes, signature_header: str, app_secret: str) -> bool:
     """
@@ -73,18 +90,7 @@ async def send_private_messenger_reply(comment_id: str, message: str, access_tok
         "recipient": {"comment_id": comment_id},
         "message": {
             "text": message,
-            "quick_replies": [
-                {
-                    "content_type": "text",
-                    "title": "🔔 Шинэ кино мэдэгдэл авах",
-                    "payload": "OPTIN_NEW_MOVIES"
-                },
-                {
-                    "content_type": "text",
-                    "title": "📱 Апп татах заавар",
-                    "payload": "APP_INSTALL_HELP"
-                }
-            ]
+            "quick_replies": DEFAULT_QUICK_REPLIES
         }
     }
 
@@ -106,7 +112,12 @@ async def send_private_messenger_reply(comment_id: str, message: str, access_tok
         print(f"[Private Reply Exception]: {e}")
         return {"error": str(e)}
 
-async def send_direct_chat_reply(recipient_id: str, message: str, access_token: str) -> Dict[str, Any]:
+async def send_direct_chat_reply(
+    recipient_id: str,
+    message: str,
+    access_token: str,
+    quick_replies: Optional[List[Dict[str, Any]]] = None
+) -> Dict[str, Any]:
     """
     Хэрэглэгчийн Messenger чат руу шууд хариулах (Direct Messenger Reply)
     POST /me/messages
@@ -117,20 +128,290 @@ async def send_direct_chat_reply(recipient_id: str, message: str, access_token: 
 
     url = f"{GRAPH_API_URL}/me/messages"
     params = {"access_token": access_token}
+    msg_body: Dict[str, Any] = {"text": message}
+    if quick_replies:
+        msg_body["quick_replies"] = quick_replies
     payload = {
         "recipient": {"id": recipient_id},
-        "message": {"text": message}
+        "message": msg_body
     }
 
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(url, params=params, json=payload)
             res_data = resp.json()
+            if resp.status_code != 200 and quick_replies and "quick_replies" in str(res_data).lower():
+                resp = await client.post(
+                    url,
+                    params=params,
+                    json={"recipient": {"id": recipient_id}, "message": {"text": message}}
+                )
+                res_data = resp.json()
             print(f"[Direct Chat Reply] Status: {resp.status_code}, Recipient: {recipient_id}, Response: {res_data}")
             return res_data
     except Exception as e:
         print(f"[Direct Chat Reply Exception]: {e}")
         return {"error": str(e)}
+
+
+async def send_app_guide_video_reply(
+    recipient_id: str,
+    access_token: str,
+    video_share_url: str = DEFAULT_APP_GUIDE_SHARE_URL,
+    video_canonical_url: str = DEFAULT_APP_GUIDE_CANONICAL_URL,
+    web_link: str = "https://huree.site",
+    android_link: str = "https://play.google.com/store/apps/details?id=mn.khuree.mobile",
+    ios_link: str = "https://apps.apple.com/app/id6832608366"
+) -> Dict[str, Any]:
+    """
+    '📱 Апп татах заавар' товч дарахад Facebook видео зааврыг Messenger чатаар шууд илгээх.
+    1) Meta Media Template (inline видео тоглуулагч) ашиглахыг оролдоно.
+    2) Хэрэв Meta Media Template хүлээж авахгүй бол шууд видеоны Facebook линкээр
+       (Messenger дээр видео preview болж нээгдэнэ) баталгаатай илгээнэ.
+    """
+    if not access_token or not recipient_id:
+        return {"success": False, "error": "Missing access_token or recipient_id"}
+
+    share_url = (video_share_url or DEFAULT_APP_GUIDE_SHARE_URL).strip()
+    canonical_url = (video_canonical_url or DEFAULT_APP_GUIDE_CANONICAL_URL).strip()
+
+    # Build candidate canonical Facebook video URLs for Messenger Media Template
+    candidate_urls: List[str] = []
+    if canonical_url:
+        candidate_urls.append(canonical_url)
+    m = re.search(r"/(?:reel|videos)/(\d+)", canonical_url or share_url)
+    if m:
+        vid_id = m.group(1)
+        watch_url = f"https://www.facebook.com/watch/?v={vid_id}"
+        if watch_url not in candidate_urls:
+            candidate_urls.append(watch_url)
+    if share_url and share_url not in candidate_urls:
+        candidate_urls.append(share_url)
+
+    send_url = f"{GRAPH_API_URL}/me/messages"
+    params = {"access_token": access_token}
+    media_sent = False
+    media_resp: Dict[str, Any] = {}
+
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            for cand in candidate_urls:
+                media_payload = {
+                    "recipient": {"id": recipient_id},
+                    "message": {
+                        "attachment": {
+                            "type": "template",
+                            "payload": {
+                                "template_type": "media",
+                                "elements": [
+                                    {
+                                        "media_type": "video",
+                                        "url": cand,
+                                        "buttons": [
+                                            {
+                                                "type": "web_url",
+                                                "url": android_link,
+                                                "title": "🤖 Android апп татах"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+                resp = await client.post(send_url, params=params, json=media_payload)
+                media_resp = resp.json()
+                print(f"[App Guide Media Template] URL: {cand}, Status: {resp.status_code}, Resp: {media_resp}")
+                if resp.status_code == 200 and not media_resp.get("error"):
+                    media_sent = True
+                    break
+    except Exception as e:
+        print(f"[App Guide Media Template Exception]: {e}")
+        media_resp = {"error": str(e)}
+
+    # Send clear accompanying links & direct share URL (so user ALWAYS gets the video + download links)
+    if media_sent:
+        text_msg = (
+            "📱 Хүрээ Кино апп татаж суулгах заавар видео дээрх хэсэгт орлоо! 🎬✨\n\n"
+            f"🤖 Android апп (Play Store): {android_link}\n"
+            f"🍎 iPhone апп (App Store): {ios_link}\n"
+            f"🌐 Вэбээр шууд үзэх: {web_link}\n\n"
+            "Суулгах эсвэл нэвтрэх дээр асуудал гарвал энд шууд бичээрэй, тусалъя! 🍿"
+        )
+    else:
+        text_msg = (
+            "📱 Хүрээ Кино апп татаж суулгах видео заавар 🎬👇\n"
+            f"▶️ {share_url}\n\n"
+            f"🤖 Android апп (Play Store): {android_link}\n"
+            f"🍎 iPhone апп (App Store): {ios_link}\n"
+            f"🌐 Вэбээр шууд үзэх: {web_link}\n\n"
+            "Суулгах эсвэл нэвтрэх дээр асуудал гарвал энд шууд бичээрэй, тусалъя! 🍿"
+        )
+
+    text_resp = await send_direct_chat_reply(
+        recipient_id=recipient_id,
+        message=text_msg,
+        access_token=access_token,
+        quick_replies=[
+            {
+                "content_type": "text",
+                "title": "🔔 Шинэ кино мэдэгдэл авах",
+                "payload": "OPTIN_NEW_MOVIES"
+            },
+            {
+                "content_type": "text",
+                "title": "🎬 Кино яаж үзэх вэ?",
+                "payload": "HOW_TO_WATCH"
+            }
+        ]
+    )
+    return {
+        "success": media_sent or (isinstance(text_resp, dict) and not text_resp.get("error")),
+        "media_template_sent": media_sent,
+        "media_response": media_resp,
+        "text_response": text_resp,
+        "video_url": share_url
+    }
+
+
+async def setup_messenger_profile(
+    page_id: str,
+    page_name: str,
+    access_token: str,
+    web_link: str = "https://huree.site"
+) -> Dict[str, Any]:
+    """
+    Facebook Page-ийн Messenger чатын хамгийн эхэнд харагдах товчууд (Ice Breakers),
+    Get Started, Persistent Menu болон messaging_postbacks webhook-ийг автоматаар тохируулах.
+    """
+    if not access_token or not page_id:
+        return {"page_id": page_id, "page_name": page_name, "success": False, "error": "Missing token"}
+
+    result: Dict[str, Any] = {
+        "page_id": page_id,
+        "page_name": page_name,
+        "webhook_subscribed": False,
+        "get_started": False,
+        "ice_breakers": False,
+        "persistent_menu": False,
+        "errors": []
+    }
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        # 1. Ensure page is subscribed to feed, messages, AND messaging_postbacks
+        try:
+            sub_res = await client.post(
+                f"{GRAPH_API_URL}/{page_id}/subscribed_apps",
+                data={
+                    "subscribed_fields": "feed,messages,messaging_postbacks",
+                    "access_token": access_token
+                }
+            )
+            sub_data = sub_res.json()
+            if sub_res.status_code == 200 and sub_data.get("success"):
+                result["webhook_subscribed"] = True
+            else:
+                result["errors"].append(f"subscribed_apps: {sub_data.get('error', {}).get('message', sub_data)}")
+        except Exception as e:
+            result["errors"].append(f"subscribed_apps: {e}")
+
+        profile_url = f"{GRAPH_API_URL}/me/messenger_profile"
+        params = {"access_token": access_token}
+
+        # 2. Set Get Started + Greeting
+        try:
+            gs_res = await client.post(
+                profile_url,
+                params=params,
+                json={
+                    "get_started": {"payload": "GET_STARTED"},
+                    "greeting": [
+                        {
+                            "locale": "default",
+                            "text": "Сайн байна уу {{user_first_name}}! 🎬 Доорх «📱 Апп татах заавар» товч дээр дарж видео заавраа шууд үзээрэй!"
+                        }
+                    ]
+                }
+            )
+            gs_data = gs_res.json()
+            if gs_res.status_code == 200 and gs_data.get("result") == "success":
+                result["get_started"] = True
+            else:
+                result["errors"].append(f"get_started: {gs_data.get('error', {}).get('message', gs_data)}")
+        except Exception as e:
+            result["errors"].append(f"get_started: {e}")
+
+        # 3. Set Ice Breakers (Conversation Starters shown at the very beginning of chat)
+        ice_actions = [
+            {"question": "📱 Апп татах заавар", "payload": "APP_INSTALL_HELP"},
+            {"question": "🎬 Кино яаж үзэх вэ? (Үнэ & Линк)", "payload": "HOW_TO_WATCH"},
+            {"question": "🔔 Шинэ кино мэдэгдэл авах", "payload": "OPTIN_NEW_MOVIES"}
+        ]
+        try:
+            ib_res = await client.post(
+                profile_url,
+                params=params,
+                json={"ice_breakers": [{"call_to_actions": ice_actions, "locale": "default"}]}
+            )
+            ib_data = ib_res.json()
+            if ib_res.status_code != 200 or ib_data.get("result") != "success":
+                # Fallback to flat ice_breakers format supported by older/some Meta API versions
+                ib_res = await client.post(
+                    profile_url,
+                    params=params,
+                    json={"ice_breakers": ice_actions}
+                )
+                ib_data = ib_res.json()
+            if ib_res.status_code == 200 and ib_data.get("result") == "success":
+                result["ice_breakers"] = True
+            else:
+                result["errors"].append(f"ice_breakers: {ib_data.get('error', {}).get('message', ib_data)}")
+        except Exception as e:
+            result["errors"].append(f"ice_breakers: {e}")
+
+        # 4. Set Persistent Menu (always accessible in chat menu)
+        try:
+            pm_res = await client.post(
+                profile_url,
+                params=params,
+                json={
+                    "persistent_menu": [
+                        {
+                            "locale": "default",
+                            "composer_input_disabled": False,
+                            "call_to_actions": [
+                                {
+                                    "type": "postback",
+                                    "title": "📱 Апп татах заавар",
+                                    "payload": "APP_INSTALL_HELP"
+                                },
+                                {
+                                    "type": "postback",
+                                    "title": "🎬 Кино үзэх & Үнэ",
+                                    "payload": "HOW_TO_WATCH"
+                                },
+                                {
+                                    "type": "web_url",
+                                    "title": "🌐 Вэбээр үзэх (huree.site)",
+                                    "url": web_link,
+                                    "webview_height_ratio": "full"
+                                }
+                            ]
+                        }
+                    ]
+                }
+            )
+            pm_data = pm_res.json()
+            if pm_res.status_code == 200 and pm_data.get("result") == "success":
+                result["persistent_menu"] = True
+            else:
+                result["errors"].append(f"persistent_menu: {pm_data.get('error', {}).get('message', pm_data)}")
+        except Exception as e:
+            result["errors"].append(f"persistent_menu: {e}")
+
+    result["success"] = bool(result["ice_breakers"] or result["persistent_menu"])
+    return result
 
 # --- NEW MULTI-PAGE PUBLISHING & DISTRIBUTION LOGIC ---
 
